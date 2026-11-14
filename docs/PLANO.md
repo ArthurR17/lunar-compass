@@ -122,5 +122,13 @@ Extra de contexto (se couber em um balão): sem atmosfera não há crepúsculo n
 
 Se houver vídeo de 30 s além do pitch ao vivo, gravar a tela com narração seguindo este roteiro.
 
-## 10. Sites candidatos (a validar na Etapa 2)
-Escolher 6–8 do polo sul com fonte oficial para as coordenadas: regiões candidatas Artemis (ex.: Shackleton rim/Connecting Ridge, Malapert massif/Mons Malapert, Haworth, Nobile, Faustini rim, Leibnitz beta), alvos CLPS/comerciais (ex.: região de Mons Mouton / IM-2). Opcional como contraste: 1 site de missão fora do polo (Apollo ou Chandrayaan-3) se não custar tempo. **Nenhuma coordenada foi fixada nesta etapa.**
+**Conferência com o motor (Etapa 2, 2026-11-14):** as duas afirmações da primeira fala se sustentam nos 8 sites ao longo de 13 meses.
+- *"barely climbs a few degrees"*: o máximo do Sol fica entre 2,8° e 7,9° nos 7 sites ao sul de 83°S (11,4° no IM-1, a 80°S — evitar usar o IM-1 como exemplo dessa fala).
+- *"weeks of darkness"*: o maior período contínuo sem Sol vai de 16,7 a 27,5 dias (2,4 a 3,9 semanas) em todos os 8 sites.
+- *"Tiny changes"*: alvo do IM-2 e Nobile Rim 1 ficam a ~25 km e têm 47% contra 14% do tempo com Sol. Se quiser uma fala mais concreta: *"Move 25 km and you lose a week of sunlight."* (maior escuridão 19,0 → 27,5 dias).
+Números completos: `npm run report`.
+
+## 10. Sites (definidos na Etapa 2)
+8 sites, todos com coordenada copiada de fonte oficial (tabela e links em `docs/FONTES.md`; dados em `data/sites.json`):
+Peak near Shackleton · de Gerlache Rim · Haworth · Malapert Massif · Nobile Rim 1 / Mons Mouton · Peak near Cabeus B (regiões candidatas Artemis III) · IM-2 Athena target · IM-1 Odysseus (missões CLPS).
+Nas regiões Artemis o ponto é o centro do mosaico de imagens da LROC, não um ponto de pouso oficial. Não entrou site fora do polo (Apollo/Chandrayaan-3): o terreno baixado só cobre de 75°S ao polo.

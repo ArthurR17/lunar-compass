@@ -49,3 +49,25 @@ Log de decisões do dono do produto. Formato: pergunta → escolha → data. (To
 
 ## Correções de conteúdo registradas
 - "O Sol nunca passa de ~1,5°" vale exatamente no polo; nos sites candidatos (85–89°S) são poucos graus. O texto do app diz "no máximo alguns graus". (2026-11-14)
+- **Mensagem 2 ("Noites de ~2 semanas") corrigida a pedido do dono do produto.** Os ~29,5 dias são o tempo que o Sol leva para dar a volta no horizonte; na região polar, o tempo de luz ou de escuro de cada local depende do terreno (de dias a meses) e é calculado site a site. `docs/PLANO.md` §8 reescrito. (2026-11-14)
+- **Frase do pitch "weeks of darkness": mantida, porque os números do motor sustentam.** Nos 13 meses calculados, o maior período contínuo sem Sol vai de 16,7 a 27,5 dias nos 8 sites (2,4 a 3,9 semanas). Exemplo de "pequena mudança": alvo do IM-2 e Nobile Rim 1 ficam a ~25 km um do outro e têm 47% contra 14% do tempo com Sol (maior escuridão 19,0 contra 27,5 dias). "A few degrees" vale para os 7 sites ao sul de 83°S (máximo do Sol entre 2,8° e 7,9°); no IM-1 (80°S) chega a 11,4°. (2026-11-14)
+
+## Etapa 2 — Instruções do dono do produto (2026-11-14)
+| Pergunta / instrução | Escolha | Data |
+|---|---|---|
+| Repositório | Iniciar git agora, commits por marco | 2026-11-14 |
+| Coordenadas | Nunca inventar; fonte verificável por site; marcar "não verificada" se faltar; registrar em `docs/FONTES.md` | 2026-11-14 |
+| Fonte de validação | JPL Horizons; Quickmap e Moon Trek para conferência visual quando possível | 2026-11-14 |
+| Critério de pôr do Sol / Earthset | Definir, documentar e usar o mesmo em todo o motor | 2026-11-14 |
+| Downloads | Máx. ~1 GB no total; conferir espaço em disco antes | 2026-11-14 |
+| Dados no navegador | Máx. ~10 MB | 2026-11-14 |
+| Ponto de decisão do horizonte | Aos ~90 min sem perfis válidos, adotar plano B | 2026-11-14 |
+
+## Etapa 2 — Decisões técnicas que afetam o produto (tomadas pelo responsável técnico)
+| Assunto | Decisão | Efeito para o produto | Data |
+|---|---|---|---|
+| Critério de nascer/pôr | Um corpo conta como **visível quando o centro do disco está acima do terreno real** na direção em que ele está (≈ metade do disco aparecendo). Observador a 2 m do chão. Sem atmosfera, sem refração. Tamanho dos discos pela distância real (Sol ~0,53°, Terra ~1,9°). | "Pôr do Sol" e "Earthset" significam sempre isso. O motor também informa a fração do disco visível (0–100%) para mostrar luz parcial. | 2026-11-14 |
+| Horizonte | **Terreno real do LOLA** (80 m e 120 m por pixel, até 450 km de distância) para os 8 sites. Plano B não foi necessário. | Nenhum aviso de "aproximado" é necessário; o dado traz `source: "LOLA"`. Detalhes menores que 80 m não aparecem. | 2026-11-14 |
+| Sites | 8 sites: 6 regiões candidatas Artemis III + 2 missões CLPS (IM-1 e IM-2). Todos com fonte LROC. | Nas regiões Artemis o ponto é o centro do mosaico de imagens, não um ponto de pouso oficial. | 2026-11-14 |
+| Período | 2026-11-14 a 2027-12-15 (13 meses), de hora em hora, interpolado. | Datas fora disso não têm resposta; o motor recusa com erro claro. | 2026-11-14 |
+| Coordenadas customizadas | O motor já calcula Sol/Terra para qualquer ponto; o horizonte real exige rodar o script com os arquivos LOLA. | O extra "coordenadas customizadas" continua extra: no navegador só daria horizonte plano (teria de ser sinalizado). | 2026-11-14 |
