@@ -71,3 +71,22 @@ Log de decisões do dono do produto. Formato: pergunta → escolha → data. (To
 | Sites | 8 sites: 6 regiões candidatas Artemis III + 2 missões CLPS (IM-1 e IM-2). Todos com fonte LROC. | Nas regiões Artemis o ponto é o centro do mosaico de imagens, não um ponto de pouso oficial. | 2026-11-14 |
 | Período | 2026-11-14 a 2027-12-15 (13 meses), de hora em hora, interpolado. | Datas fora disso não têm resposta; o motor recusa com erro claro. | 2026-11-14 |
 | Coordenadas customizadas | O motor já calcula Sol/Terra para qualquer ponto; o horizonte real exige rodar o script com os arquivos LOLA. | O extra "coordenadas customizadas" continua extra: no navegador só daria horizonte plano (teria de ser sinalizado). | 2026-11-14 |
+
+## Etapa 3 — Tela principal (2026-11-14)
+| Pergunta | Escolha | Data |
+|---|---|---|
+| Site e instante da abertura | IM-2 Athena target, "featured moment": começa 12 h antes do nascer do Sol de 15/11/2026 11:15 UTC, com a Terra já no céu; rotulado "Featured moment" na tela | 2026-11-14 |
+| Ponto das 6 regiões Artemis | Só rotular: "Region center point (LROC mosaic)"; sem "melhor ponto da região" por enquanto | 2026-11-14 |
+| Escala da janela do céu | Ampliada por padrão (discos e altura do terreno 3×), declarada na tela, com botão "Show true scale" (1×) | 2026-11-14 |
+
+Instruções do dono do produto para a etapa: usar as skills frontend-design e web-design-guidelines; contadores por cache de janelas (sem chamar o motor a cada quadro); velocidade padrão de ~1 dia por segundo; travar data e marcador dentro do período dos dados; rótulos "Intended landing site" (IM-2) e "Actual landing site" (IM-1); horários em UTC.
+
+Decisões técnicas que afetam o produto:
+| Assunto | Decisão | Efeito para o produto | Data |
+|---|---|---|---|
+| Fator de ampliação | 3× (não 4×) | Com 4× o Sol saía do topo da tela em notebook nos sites mais ao norte | 2026-11-14 |
+| Direção do olhar | Modo "Sun and Earth" (padrão): enquadra os dois quando cabem na janela, senão segue o Sol; também "Sun", "Earth" e arrastar | Quando um corpo fica fora da janela, uma seta indica para que lado e a quantos graus | 2026-11-14 |
+| "Próximo dia lunar" | Botão "Next sunrise": salta para o próximo nascer do Sol naquele site | No polo o "dia" de cada local depende do terreno, então o atalho usa o nascer do Sol real | 2026-11-14 |
+| Link com o cenário | O endereço guarda site e data (`?site=...&t=...`, UTC) | Dá para copiar o link de um cenário e abrir direto nele, pausado | 2026-11-14 |
+| Estrelas | Campo de estrelas ilustrativo, declarado em "About the data" | Não representa o céu real | 2026-11-14 |
+| Estilo dos botões | Texto em minúsculas (sentence case), seguindo a skill frontend-design | A skill web-design-guidelines pede Title Case; não adotado | 2026-11-14 |

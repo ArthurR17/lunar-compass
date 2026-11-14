@@ -23,7 +23,7 @@
 
       <div class="rail">
       <header class="brand">
-        <h1>Lunar Compass</h1>
+        <h1 translate="no">Lunar Compass</h1>
         <p id="site-title" class="brand-site"></p>
         <p id="site-kind" class="brand-kind"></p>
       </header>
@@ -114,7 +114,7 @@
             <button type="button" id="play" class="primary"></button>
             <label class="field">
               <span>Speed</span>
-              <select id="speed">
+              <select id="speed" name="speed">
                 <option value="1000">Real time</option>
                 <option value="3600000">1 hour per second</option>
                 <option value="21600000">6 hours per second</option>
@@ -124,7 +124,7 @@
             </label>
             <label class="field">
               <span>Date and time (UTC)</span>
-              <input id="when" type="datetime-local" autocomplete="off" />
+              <input id="when" name="when" type="datetime-local" autocomplete="off" />
             </label>
           </div>
           <div class="transport-row">

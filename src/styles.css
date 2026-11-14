@@ -30,6 +30,12 @@ body {
   font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: rgba(233, 237, 245, 0.12);
+}
+
+canvas {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 h1,
@@ -344,7 +350,7 @@ button.primary:hover:not(:disabled) {
   padding: 5px 8px;
   border-radius: 8px;
   border: 1px solid var(--line-strong);
-  background: rgba(7, 11, 22, 0.7);
+  background-color: #0b101d;
   color: var(--text);
   font-size: 13px;
 }
@@ -359,7 +365,7 @@ button.primary:hover:not(:disabled) {
   grid-template-columns: auto 1fr;
   gap: 10px 32px;
   align-items: end;
-  padding: 14px 24px 12px;
+  padding: 14px max(24px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
   background: linear-gradient(to bottom, rgba(7, 11, 22, 0) 0, rgba(7, 11, 22, 0.82) 26px, rgba(7, 11, 22, 0.94) 100%);
   border-top: 1px solid transparent;
 }

@@ -66,6 +66,28 @@ function start(engine: Engine): void {
     featured: featuredSunrise !== null,
   };
 
+  // A link can carry a scenario: ?site=haworth&t=2027-03-01T12:00 (UTC). It opens paused on it.
+  const params = new URLSearchParams(location.search);
+  const urlSite = params.get('site');
+  const urlTime = fromInputValue(params.get('t') ?? '');
+  if (urlSite && engine.sites.some((s) => s.id === urlSite)) {
+    state.siteId = urlSite;
+    state.featured = false;
+  }
+  if (urlTime !== null) {
+    state.tMs = clampTime(urlTime);
+    state.playing = false;
+    state.featured = false;
+  }
+  let urlTimer = 0;
+  const syncUrl = () => {
+    window.clearTimeout(urlTimer);
+    urlTimer = window.setTimeout(() => {
+      const query = new URLSearchParams({ site: state.siteId, t: toInputValue(state.tMs) });
+      history.replaceState(null, '', `?${query}`);
+    }, 300);
+  };
+
   // Numbers the stage report asks for; read them from the browser console.
   const perf = {
     fps: 0,
@@ -86,6 +108,8 @@ function start(engine: Engine): void {
   const compassCanvas = el<HTMLCanvasElement>('compass');
   const timelineCanvas = el<HTMLCanvasElement>('timeline');
   const dock = el<HTMLElement>('dock');
+  const rail = document.querySelector<HTMLElement>('.rail')!;
+  const brand = document.querySelector<HTMLElement>('.brand')!;
   const sitesDetails = el<HTMLDetailsElement>('sites-details');
   const siteList = el<HTMLElement>('site-list');
   const playButton = el<HTMLButtonElement>('play');
@@ -119,6 +143,7 @@ function start(engine: Engine): void {
   let skySize = { width: 0, height: 0 };
   let timelineSize = { width: 0, height: 0 };
   let dockHeight = 0;
+  let skyTop = 0;
   const invalidate = () => {
     dirty = true;
     domDueAt = 0;
@@ -167,6 +192,7 @@ function start(engine: Engine): void {
     timelineKey = '';
     for (const input of siteList.querySelectorAll<HTMLInputElement>('input')) input.checked = input.value === siteId;
     announce(`Showing ${currentSite().name}`);
+    syncUrl();
     invalidate();
   }
 
@@ -174,6 +200,7 @@ function start(engine: Engine): void {
     state.tMs = clampTime(tMs);
     if (!options.keepPlaying) state.playing = false;
     state.featured = options.featured ?? false;
+    syncUrl();
     invalidate();
   }
 
@@ -184,6 +211,9 @@ function start(engine: Engine): void {
     const tlBox = timelineCanvas.getBoundingClientRect();
     timelineSize = { width: tlBox.width, height: tlBox.height };
     dockHeight = overlayLayout.matches ? dock.getBoundingClientRect().height : 0;
+    // Keep the elevation ruler clear of the title block in the top-left corner.
+    const titleBlock = (overlayLayout.matches ? rail : brand).getBoundingClientRect();
+    skyTop = titleBlock.bottom - skyBox.top + 10;
     app.style.setProperty('--dock-h', `${Math.round(dockHeight)}px`);
     timelineKey = '';
     invalidate();
@@ -192,6 +222,8 @@ function start(engine: Engine): void {
   resizeObserver.observe(skyCanvas);
   resizeObserver.observe(dock);
   resizeObserver.observe(timelineCanvas);
+  resizeObserver.observe(rail);
+  resizeObserver.observe(brand);
   overlayLayout.addEventListener('change', measure);
   measure();
 
@@ -375,7 +407,7 @@ function start(engine: Engine): void {
       view,
       site,
       sky,
-      safe: { left: 0, right: 0, top: overlayLayout.matches ? 190 : 96, bottom: dockHeight },
+      safe: { left: 0, right: 0, top: skyTop, bottom: dockHeight },
     });
     drawCompass(fitCanvas(compassCanvas, COMPASS_SIZE, COMPASS_SIZE), COMPASS_SIZE, site, sky, state.lookAz, view.hFovDeg);
 
@@ -413,6 +445,7 @@ function start(engine: Engine): void {
   playButton.addEventListener('click', () => {
     state.playing = !state.playing;
     announce(state.playing ? 'Playing' : 'Paused');
+    if (!state.playing) syncUrl();
     invalidate();
   });
   speedSelect.addEventListener('change', () => {
