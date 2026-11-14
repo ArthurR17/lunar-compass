@@ -58,29 +58,36 @@ export function findFeaturedMoment(site: SiteWindows, fromMs: number): number | 
 export interface WindowCache {
   /** Windows for the whole data period; computed on first use, then remembered. */
   get(siteId: string): SiteWindows;
+  /** True once both bodies of a site are ready (get() will then return instantly). */
   has(siteId: string): boolean;
+  /** Compute one body of one site ahead of time, so the work can be spread over idle moments. */
+  prepare(siteId: string, body: Body): void;
   countdown(siteId: string, body: Body, tMs: number): Countdown;
 }
 
 export function createWindowCache(engine: Engine): WindowCache {
-  const cache = new Map<string, SiteWindows>();
+  const cache = new Map<string, Partial<SiteWindows>>();
   const { startMs, endMs } = engine.coverage;
 
-  function get(siteId: string): SiteWindows {
+  function prepare(siteId: string, body: Body): TimeWindow[] {
     let entry = cache.get(siteId);
-    if (!entry) {
-      entry = {
-        sun: engine.windows(siteId, 'sun', startMs, endMs),
-        earth: engine.windows(siteId, 'earth', startMs, endMs),
-      };
-      cache.set(siteId, entry);
-    }
-    return entry;
+    if (!entry) cache.set(siteId, (entry = {}));
+    return (entry[body] ??= engine.windows(siteId, body, startMs, endMs));
+  }
+
+  function get(siteId: string): SiteWindows {
+    prepare(siteId, 'sun');
+    prepare(siteId, 'earth');
+    return cache.get(siteId) as SiteWindows;
   }
 
   return {
     get,
-    has: (siteId) => cache.has(siteId),
-    countdown: (siteId, body, tMs) => countdownFromWindows(get(siteId)[body], tMs, endMs),
+    has: (siteId) => {
+      const entry = cache.get(siteId);
+      return !!entry && !!entry.sun && !!entry.earth;
+    },
+    prepare: (siteId, body) => void prepare(siteId, body),
+    countdown: (siteId, body, tMs) => countdownFromWindows(prepare(siteId, body), tMs, endMs),
   };
 }

@@ -121,6 +121,15 @@ describe('window cache against the engine (real data)', () => {
     expect(cache.countdown('im1-malapert-a', 'earth', dates[0])).toEqual({ visible: true, msUntilSet: null, msUntilRise: null });
   });
 
+  it('can be warmed one body at a time and then returns the very same windows', () => {
+    const warmed = createWindowCache(engine);
+    warmed.prepare('cabeus-b-peak', 'sun');
+    expect(warmed.has('cabeus-b-peak')).toBe(false);
+    warmed.prepare('cabeus-b-peak', 'earth');
+    expect(warmed.has('cabeus-b-peak')).toBe(true);
+    expect(warmed.get('cabeus-b-peak')).toEqual(cache.get('cabeus-b-peak'));
+  });
+
   it('computes each site only once', () => {
     expect(cache.get('haworth')).toBe(cache.get('haworth'));
   });
