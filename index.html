@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lunar Compass — engine check</title>
+    <style>
+      body { font: 14px/1.4 system-ui, sans-serif; background: #0b1020; color: #e6e9f2; margin: 24px; }
+      h1 { font-size: 20px; margin: 0 0 4px; }
+      p { color: #9aa3b8; margin: 4px 0 16px; max-width: 70ch; }
+      table { border-collapse: collapse; width: 100%; }
+      th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #232a40; white-space: nowrap; }
+      th { color: #9aa3b8; font-weight: 600; }
+      .up { color: #ffb84d; } .earth { color: #6fb1ff; } .down { color: #6b7389; }
+      input { background: #151b30; color: inherit; border: 1px solid #2c3552; padding: 6px 8px; border-radius: 6px; }
+      .scroll { overflow-x: auto; }
+    </style>
+  </head>
+  <body>
+    <h1>Lunar Compass — engine check page</h1>
+    <p>
+      Temporary page from stage 2. It is NOT the product interface: it only shows that the calculation engine and the
+      data files load in the browser. Times are UTC.
+    </p>
+    <label>Date and time (UTC) <input id="when" type="datetime-local" /></label>
+    <div class="scroll"><table id="out"></table></div>
+    <p id="note"></p>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

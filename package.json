@@ -13,7 +13,7 @@
     "data:ephemeris": "node scripts/fetch-ephemeris.mjs",
     "data:horizon": "node scripts/build-horizon.mjs",
     "data:validation": "node scripts/fetch-validation.mjs",
-    "report": "node scripts/site-report.mjs"
+    "report": "vite-node scripts/site-report.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
