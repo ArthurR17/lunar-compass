@@ -454,6 +454,206 @@ button.primary:hover:not(:disabled) {
   background: var(--sky);
 }
 
+/* ---------- Site picker: globe + list ---------- */
+.sites {
+  flex-shrink: 0;
+}
+.sites:has(details[open]) {
+  width: 620px;
+  max-width: calc(100vw - 48px);
+  overflow: visible;
+  background: rgba(7, 11, 22, 0.92);
+}
+.picker-side {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 6px;
+  height: 276px;
+  min-width: 0;
+}
+.picker {
+  display: grid;
+  grid-template-columns: 276px 1fr;
+  gap: 4px 10px;
+  padding: 0 8px 8px;
+}
+.picker .site-list {
+  padding: 0 4px 0 0;
+  align-content: start;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.globe-wrap {
+  position: relative;
+  width: 276px;
+  height: 276px;
+}
+.globe {
+  display: block;
+  width: 276px;
+  height: 276px;
+  cursor: crosshair;
+}
+.globe-pins {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  background: var(--text);
+  pointer-events: auto;
+}
+.pin:hover:not(:disabled) {
+  background: #fff;
+  outline: 2px solid rgba(233, 237, 245, 0.5);
+}
+.pin.is-a {
+  background: var(--sun);
+  z-index: 2;
+}
+.pin.is-b {
+  background: var(--earth);
+  z-index: 1;
+}
+.pin[hidden] {
+  display: none;
+}
+.pin-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(7, 11, 22, 0.86);
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.pin-label[hidden] {
+  display: none;
+}
+.globe-note {
+  min-height: 3.3em;
+  padding: 0 10px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+/* ---------- Comparison ---------- */
+.band-label {
+  position: absolute;
+  right: 24px;
+  text-align: right;
+  max-width: min(60vw, 640px);
+  font-size: 15px;
+  font-weight: 600;
+  pointer-events: none;
+  text-shadow: 0 1px 6px #000;
+}
+.band-label[hidden] {
+  display: none;
+}
+.band-label small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.band-letter {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 8px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--ink);
+  font-size: 13px;
+  text-shadow: none;
+}
+.is-comparing .brand-site,
+.is-comparing .brand-kind,
+.is-comparing .featured,
+.is-comparing .readout,
+.is-comparing .counters {
+  display: none;
+}
+.compare-only {
+  display: none;
+}
+.is-comparing .compare-only {
+  display: flex;
+}
+.is-comparing label.compare-only {
+  display: grid;
+}
+.compare[hidden] {
+  display: none;
+}
+.compare {
+  min-width: 400px;
+  max-width: 520px;
+}
+.cmp-headline {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-wrap: balance;
+  margin-bottom: 6px;
+}
+.cmp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.cmp-table th,
+.cmp-table td {
+  padding: 2px 0 2px 14px;
+  text-align: right;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.cmp-table tbody th {
+  padding-left: 0;
+  text-align: left;
+  color: var(--muted);
+}
+.cmp-table thead th {
+  font-weight: 600;
+}
+.cmp-table .is-better {
+  font-weight: 600;
+  color: #fff;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.cmp-table .is-gain {
+  color: #8fe3a8;
+}
+.cmp-table .is-loss {
+  color: #ff9d8a;
+}
+.field-inline {
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 6px;
+}
+.about a {
+  color: var(--earth-light);
+}
+
 /* ---------- Narrow screens: the sky on top, everything else stacked below ---------- */
 @media (max-width: 1020px) {
   .app {
@@ -528,6 +728,27 @@ button.primary:hover:not(:disabled) {
   }
   .transport-row .range {
     margin-left: 0;
+  }
+  .sites:has(details[open]) {
+    width: auto;
+    max-width: none;
+    max-height: none;
+  }
+  .picker {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+  .picker-side {
+    justify-self: stretch;
+    height: auto;
+  }
+  .band-label {
+    right: 16px;
+    font-size: 13px;
+  }
+  .compare {
+    min-width: 0;
+    max-width: none;
   }
   .clock {
     flex-basis: 100%;

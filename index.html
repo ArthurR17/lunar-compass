@@ -33,10 +33,29 @@
       <section class="panel sites" aria-labelledby="sites-heading">
         <details id="sites-details" open>
           <summary id="sites-heading">Landing site</summary>
-          <div id="site-list" class="site-list" role="radiogroup" aria-labelledby="sites-heading"></div>
+          <div class="picker">
+            <div class="globe-block">
+              <div id="globe-wrap" class="globe-wrap">
+                <canvas
+                  id="globe"
+                  class="globe"
+                  role="img"
+                  aria-label="The Moon turned to its south pole, with the landing sites marked. The same sites are in the list next to it."
+                ></canvas>
+                <div id="globe-pins" class="globe-pins"></div>
+              </div>
+            </div>
+            <div class="picker-side">
+              <p id="globe-note" class="globe-note"></p>
+              <div id="site-list" class="site-list" role="radiogroup" aria-labelledby="sites-heading"></div>
+            </div>
+          </div>
         </details>
       </section>
       </div>
+
+      <p id="band-a" class="band-label" hidden></p>
+      <p id="band-b" class="band-label" hidden></p>
 
       <section class="panel readout" aria-labelledby="readout-heading">
         <h2 id="readout-heading" class="sr-only">Sky readings</h2>
@@ -84,7 +103,14 @@
             Sun and Earth positions come from NASA/JPL Horizons (DE441). The terrain outline is computed from LRO LOLA
             elevation maps at 80 m per pixel. A body counts as visible when the center of its disc clears the terrain,
             seen from 2 m above the ground; the Moon has no atmosphere, so there is no twilight. All times are UTC. Data
-            covers <span id="about-coverage"></span>. The star field is illustrative.
+            covers <span id="about-coverage"></span>. The star field is illustrative, and the globe in the site picker is a
+            plain shaded ball, not a photograph.
+          </p>
+          <p>
+            To inspect a site in detail, use the official tools:
+            <a href="https://quickmap.lroc.asu.edu/" target="_blank" rel="noopener">LROC Quickmap</a>,
+            <a href="https://trek.nasa.gov/moon/" target="_blank" rel="noopener">NASA Moon Trek</a> and
+            <a href="https://ssd.jpl.nasa.gov/horizons/" target="_blank" rel="noopener">JPL Horizons</a>.
           </p>
         </details>
       </section>
@@ -106,6 +132,22 @@
             <p id="c-earth-value" class="counter-value"></p>
             <p id="c-earth-note" class="counter-note"></p>
           </div>
+        </div>
+
+        <div id="compare" class="compare" hidden>
+          <p id="cmp-headline" class="cmp-headline"></p>
+          <table class="cmp-table">
+            <thead>
+              <tr>
+                <td></td>
+                <th scope="col">A</th>
+                <th scope="col">B</th>
+                <th scope="col">B &minus; A</th>
+              </tr>
+            </thead>
+            <tbody id="cmp-body"></tbody>
+          </table>
+          <p id="cmp-note" class="counter-note"></p>
         </div>
 
         <div class="transport">
@@ -136,6 +178,25 @@
             <button type="button" data-range="30" aria-pressed="true">30 days</button>
             <button type="button" data-range="90" aria-pressed="false">90 days</button>
             <button type="button" data-range="all" aria-pressed="false">All 13 months</button>
+            </div>
+          </div>
+          <div class="transport-row">
+            <button type="button" id="compare-toggle" aria-pressed="false">Compare sites</button>
+            <div class="range" role="group" aria-label="Delay the mission">
+              <span class="look-label">Delay mission</span>
+              <button type="button" data-delay="day" aria-pressed="false">+1 day</button>
+              <button type="button" data-delay="week" aria-pressed="false">+1 week</button>
+              <button type="button" data-delay="lunarCycle" aria-pressed="false">+1 lunar cycle</button>
+            </div>
+            <label class="field field-inline compare-only">
+              <span>Site B</span>
+              <select id="site-b" name="site-b"></select>
+            </label>
+            <div class="range compare-only" role="group" aria-label="Mission length">
+              <span class="look-label">Mission</span>
+              <button type="button" data-mission="7" aria-pressed="false">7 days</button>
+              <button type="button" data-mission="14" aria-pressed="true">14 days</button>
+              <button type="button" data-mission="cycle" aria-pressed="false">1 lunar cycle</button>
             </div>
           </div>
         </div>

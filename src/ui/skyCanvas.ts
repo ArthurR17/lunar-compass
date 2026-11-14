@@ -196,7 +196,7 @@ function drawBodyLabel(
   if (Math.abs(offset) > half || p.x < safe.left || p.x > view.width - safe.right) {
     // Outside the window: point toward it from the nearest edge.
     const toRight = offset > 0;
-    const y = view.horizonY - 90 - (name === 'Earth' ? 24 : 0);
+    const y = Math.max(safe.top + 14, view.horizonY - 90) - (name === 'Earth' ? 0 : -24);
     ctx.fillStyle = body.visible ? color : theme.hidden;
     ctx.textAlign = toRight ? 'right' : 'left';
     const text = `${name}, ${Math.round(Math.abs(offset))}° to the ${toRight ? 'right' : 'left'}`;

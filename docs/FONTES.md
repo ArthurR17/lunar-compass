@@ -52,3 +52,9 @@ Crédito das páginas LROC: NASA/GSFC/Arizona State University.
 - Raio de referência da Lua: 1.737,4 km (o mesmo do LOLA e do Horizons).
 - Raio do Sol 695.700 km; raio equatorial da Terra 6.378,137 km (para o tamanho aparente dos discos).
 - Mês sinódico médio: 29,530588853 dias (botão "+1 ciclo lunar").
+
+## 6. Elementos visuais da interface (Etapa 4)
+- **Globo do seletor de sites:** desenhado pelo próprio app (esfera sombreada + grade de latitude/longitude). Não usa foto nem textura da Lua, portanto não há imagem de terceiros a creditar. O lado iluminado vem do ponto sub-solar do JPL Horizons (seção 1).
+- **Campo de estrelas:** ilustrativo, gerado pelo app.
+- **Fonte tipográfica:** Sora, licença SIL Open Font License, distribuída pelo pacote `@fontsource-variable/sora`.
+- **Links para as ferramentas oficiais** (Quickmap, Moon Trek, JPL Horizons) aparecem em "About the data" na tela.

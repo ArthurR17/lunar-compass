@@ -90,3 +90,23 @@ Decisões técnicas que afetam o produto:
 | Link com o cenário | O endereço guarda site e data (`?site=...&t=...`, UTC) | Dá para copiar o link de um cenário e abrir direto nele, pausado | 2026-11-14 |
 | Estrelas | Campo de estrelas ilustrativo, declarado em "About the data" | Não representa o céu real | 2026-11-14 |
 | Estilo dos botões | Texto em minúsculas (sentence case), seguindo a skill frontend-design | A skill web-design-guidelines pede Title Case; não adotado | 2026-11-14 |
+
+## Etapa 4 — Comparação, atraso e globo (2026-11-14)
+| Pergunta | Escolha | Data |
+|---|---|---|
+| Janela de missão da comparação | 14 dias por padrão, com opção de 7 dias e 1 ciclo lunar | 2026-11-14 |
+| Par inicial de "Compare" | Site atual contra Nobile Rim 1, mesma data (se o atual for o Nobile, o segundo é o IM-2) | 2026-11-14 |
+| Globo | Globo desenhado (sem foto), em painel sobre o céu; a lista de sites continua ao lado | 2026-11-14 |
+
+Instruções do dono do produto para a etapa: conferir a tela ao vivo antes de construir; preparar o código para sites dinâmicos (uma função única de busca de site e cenários com o site completo); o globo deve devolver latitude e longitude do ponto clicado; atualizar o README e citar Quickmap e Moon Trek em "About the data"; **nova Etapa 5 "Ponto customizado"** (nível 1: qualquer ponto com horizonte plano, rotulado "geometric only"; nível 2: terreno real na calota polar sul, modelo reduzido carregado sob demanda, calculado em Web Worker e validado contra os 8 sites); "Explorer, polimento e entrega" passa a ser a Etapa 6.
+
+Decisões técnicas que afetam o produto:
+| Assunto | Decisão | Efeito para o produto | Data |
+|---|---|---|---|
+| Quando a comparação é contada | A partir do **instante mostrado na tela** (o "pouso"), pela duração da missão escolhida | Os números mudam ao arrastar a linha do tempo ou durante a animação; não há um campo separado de "data de pouso" | 2026-11-14 |
+| "Delay mission" | Um clique abre a comparação do mesmo site com o pouso 1 dia, 1 semana ou 1 ciclo lunar depois; clicar de novo fecha | Cenário B acompanha o site A; os dois céus mostram o mesmo tempo decorrido desde cada pouso | 2026-11-14 |
+| Escala durante a comparação | Ampliação limitada a 2× (em vez de 3×), declarada na tela | Os dois céus têm metade da altura; com 3× o Sol e a Terra sairiam do quadro | 2026-11-14 |
+| Linha do tempo na comparação | Quatro faixas (A Sol, A Terra, B Sol, B Terra) e a janela de missão sombreada; as faixas de B são deslocadas pelo atraso | Dá para ver de relance por que B perde ou ganha horas | 2026-11-14 |
+| Globo | Sombreado mostra o lado iluminado no instante da tela, sem sombras de relevo; gira até o polo e aproxima até a calota (79°S na borda) | Não usa foto nem textura, então não há nova fonte de imagem a creditar | 2026-11-14 |
+| Clique no globo | Devolve latitude e longitude; seleciona o site se o clique cair a até 0,6° de um pino, senão mostra as coordenadas e "no listed site at this point" | Preparação para o ponto customizado da Etapa 5 | 2026-11-14 |
+| Link | Passa a guardar também o segundo cenário (`vs`, `dt` em minutos, `days`) | Um link abre direto numa comparação ou num atraso | 2026-11-14 |
