@@ -1,0 +1,102 @@
+{
+  "frame": "Moon Mean Earth / Polar Axis (ME), east-positive longitude 0-360, latitude north-positive, reference sphere 1737.4 km",
+  "note": "Coordinates are copied from the cited source. For Artemis III candidate regions the point is the CENTER OF THE LROC NAC MOSAIC of that region (0.1 deg precision, about 3 km), not an official landing point. No coordinate in this file was estimated by us.",
+  "sites": [
+    {
+      "id": "shackleton-peak",
+      "name": "Peak near Shackleton",
+      "program": "Artemis III candidate region (2022 list)",
+      "kind": "candidate-region",
+      "latDeg": -88.8,
+      "lonDeg": 124.7,
+      "coordStatus": "verified",
+      "coordMeaning": "Center of LROC NAC mosaic NAC_ROI_SHKLTNPKLO1_P888S1247",
+      "sourceName": "LROC RDR product page (NASA/GSFC/Arizona State University)",
+      "sourceUrl": "https://data.lroc.im-ldi.com/lroc/view_rdr/NAC_ROI_SHKLTNPKLO1"
+    },
+    {
+      "id": "de-gerlache-rim",
+      "name": "de Gerlache Rim",
+      "program": "Artemis III candidate region (de Gerlache Rim 2 kept in the 2024 list)",
+      "kind": "candidate-region",
+      "latDeg": -88.5,
+      "lonDeg": 293.3,
+      "coordStatus": "verified",
+      "coordMeaning": "Center of LROC NAC mosaic NAC_ROI_DEGERRIMLO1_P885S2933",
+      "sourceName": "LROC RDR product page (NASA/GSFC/Arizona State University)",
+      "sourceUrl": "https://data.lroc.im-ldi.com/lroc/view_rdr/NAC_ROI_DEGERRIMLO1"
+    },
+    {
+      "id": "haworth",
+      "name": "Haworth",
+      "program": "Artemis III candidate region (2022 and 2024 lists)",
+      "kind": "candidate-region",
+      "latDeg": -86.7,
+      "lonDeg": 336.3,
+      "coordStatus": "verified",
+      "coordMeaning": "Center of LROC NAC mosaic NAC_ROI_HAWORTH_LO1_P867S3363",
+      "sourceName": "LROC RDR product page (NASA/GSFC/Arizona State University)",
+      "sourceUrl": "https://data.lroc.im-ldi.com/lroc/view_rdr/NAC_ROI_HAWORTH_LO1"
+    },
+    {
+      "id": "malapert-massif",
+      "name": "Malapert Massif",
+      "program": "Artemis III candidate region (2022 and 2024 lists)",
+      "kind": "candidate-region",
+      "latDeg": -86.0,
+      "lonDeg": 0.3,
+      "coordStatus": "verified",
+      "coordMeaning": "Center of LROC NAC mosaic NAC_ROI_MALAPERTLO1_P860S0003 (USGS Gazetteer lists Mons Malapert center at -85.98, -1.67)",
+      "sourceName": "LROC RDR product page (NASA/GSFC/Arizona State University)",
+      "sourceUrl": "https://data.lroc.im-ldi.com/lroc/view_rdr/NAC_ROI_MALAPERTLO1"
+    },
+    {
+      "id": "nobile-rim-1",
+      "name": "Nobile Rim 1 / Mons Mouton",
+      "program": "Artemis III candidate region (2022 and 2024 lists)",
+      "kind": "candidate-region",
+      "latDeg": -85.4,
+      "lonDeg": 35.3,
+      "coordStatus": "verified",
+      "coordMeaning": "Center of LROC NAC mosaic NAC_ROI_MTMOUTONLO1_P854S0353 (Nobile Rim 1 and Mons Mouton / Leibnitz Beta Plateau)",
+      "sourceName": "LROC RDR product page (NASA/GSFC/Arizona State University)",
+      "sourceUrl": "https://data.lroc.im-ldi.com/lroc/view_rdr/NAC_ROI_MTMOUTONLO1"
+    },
+    {
+      "id": "cabeus-b-peak",
+      "name": "Peak near Cabeus B",
+      "program": "Artemis III candidate region (2024 list)",
+      "kind": "candidate-region",
+      "latDeg": -83.6,
+      "lonDeg": 291.2,
+      "coordStatus": "verified",
+      "coordMeaning": "Center of LROC NAC mosaic NAC_ROI_CABEUSPKLOB_P836S2912",
+      "sourceName": "LROC RDR product page (NASA/GSFC/Arizona State University)",
+      "sourceUrl": "https://data.lroc.im-ldi.com/lroc/view_rdr/NAC_ROI_CABEUSPKLOB"
+    },
+    {
+      "id": "im2-mons-mouton",
+      "name": "IM-2 Athena target (Mons Mouton)",
+      "program": "NASA CLPS / Intuitive Machines IM-2 (2025)",
+      "kind": "mission-site",
+      "latDeg": -84.78,
+      "lonDeg": 29.13,
+      "coordStatus": "verified",
+      "coordMeaning": "Intended landing site as published by LROC before landing (the lander came down a few hundred meters away)",
+      "sourceName": "LROC featured image 'IM-2 Landing Region' (NASA/GSFC/Arizona State University)",
+      "sourceUrl": "https://www.lroc.asu.edu/images/1401"
+    },
+    {
+      "id": "im1-malapert-a",
+      "name": "IM-1 Odysseus (Malapert A)",
+      "program": "NASA CLPS / Intuitive Machines IM-1 (2024)",
+      "kind": "mission-site",
+      "latDeg": -80.13,
+      "lonDeg": 1.44,
+      "coordStatus": "verified",
+      "coordMeaning": "Actual resting place of the lander located in LROC images",
+      "sourceName": "LROC featured image 'Intuitive Machines IM-1 On The Moon!' (NASA/GSFC/Arizona State University)",
+      "sourceUrl": "https://www.lroc.asu.edu/images/1360"
+    }
+  ]
+}
