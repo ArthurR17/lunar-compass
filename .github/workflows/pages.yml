@@ -1,8 +1,10 @@
-# Publishes the built site (dist/) to GitHub Pages when run manually (Actions tab) after Pages is set to "GitHub Actions".
+# Publishes the built site (dist/) to GitHub Pages on every push to main.
 # Nothing happens until the repository is pushed to GitHub and Pages is set to "GitHub Actions".
 name: Deploy to GitHub Pages
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:

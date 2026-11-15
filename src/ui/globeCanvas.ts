@@ -1,12 +1,10 @@
 // Draws the Moon as a plain shaded ball (no photograph): the sunlit side at the time shown,
 // a latitude/longitude grid, and labels. Site pins are real buttons placed over the canvas.
-import { projectGlobe, viewAxes, type GlobeView } from '../app/globe';
+import { clampGlobeLabel, polarLabelAnchors, projectGlobe, viewAxes, type GlobeLabelAnchor, type GlobeView } from '../app/globe';
 import { t } from '../app/i18n';
 import { canvasFont, theme } from './theme';
 
 const RAD = Math.PI / 180;
-const LIT = [182, 188, 202];
-const DARK = [20, 25, 38];
 
 let buffer: ImageData | null = null;
 
@@ -58,10 +56,12 @@ export function drawGlobe(
       const light = Math.max(0, sx * sunX + sy * sunY + sz * sunZ);
       // Grazing light is the normal state at the poles, so lift the low end to keep it readable.
       const k = Math.pow(light, 0.55);
-      const limb = 0.72 + 0.28 * sz;
-      data[o] = (DARK[0] + (LIT[0] - DARK[0]) * k) * limb;
-      data[o + 1] = (DARK[1] + (LIT[1] - DARK[1]) * k) * limb;
-      data[o + 2] = (DARK[2] + (LIT[2] - DARK[2]) * k) * limb;
+      const limb = theme.globeLimbFloor + (1 - theme.globeLimbFloor) * sz;
+      const [litR, litG, litB] = theme.globeLit;
+      const [darkR, darkG, darkB] = theme.globeDark;
+      data[o] = (darkR + (litR - darkR) * k) * limb;
+      data[o + 1] = (darkG + (litG - darkG) * k) * limb;
+      data[o + 2] = (darkB + (litB - darkB) * k) * limb;
       data[o + 3] = 255;
     }
   }
@@ -74,8 +74,10 @@ export function drawGlobe(
   ctx.arc(sizePx / 2, sizePx / 2, panelRadius, 0, Math.PI * 2);
   ctx.clip();
   ctx.lineWidth = 1;
+  const [gridR, gridG, gridB] = theme.globeGridRgb;
   const line = (points: Array<[number, number]>, alpha: number) => {
-    ctx.strokeStyle = `rgba(233, 237, 245, ${alpha})`;
+    const boosted = Math.min(1, alpha * theme.globeGridBoost);
+    ctx.strokeStyle = `rgba(${gridR}, ${gridG}, ${gridB}, ${boosted})`;
     ctx.beginPath();
     let pen = false;
     for (const [la, lo] of points) {
@@ -103,30 +105,30 @@ export function drawGlobe(
     line(pts, 0.14);
   }
 
-  if (detail) {
-    ctx.font = canvasFont(500, 10);
-    ctx.fillStyle = '#edf1f7';
-    ctx.strokeStyle = '#192736';
+  if (detail && zoom > 0.85) {
+    const maxFont = sizePx < 180 ? 11 : 14;
+    const fontHeight = Math.min(maxFont, 10 * theme.fontScale);
+    ctx.font = canvasFont(500, 10, maxFont);
+    ctx.fillStyle = theme.globeLabelFill;
+    ctx.strokeStyle = theme.globeLabelStroke;
     ctx.lineWidth = 2.5;
     ctx.lineJoin = 'round';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const label = (text: string, x: number, y: number) => {
+    const drawLabel = (text: string, anchor: GlobeLabelAnchor) => {
       const width = ctx.measureText(text).width;
-      const rim = Math.sqrt(Math.max(0, panelRadius ** 2 - (y - sizePx / 2) ** 2));
-      const left = Math.max(sizePx / 2 - rim + 4, Math.min(x, sizePx / 2 + rim - width - 4));
+      const { left, y } = clampGlobeLabel(anchor.x, anchor.y, width, fontHeight, sizePx, anchor.align);
       ctx.strokeText(text, left, y);
       ctx.fillText(text, left, y);
     };
-    for (const la of [-80, -85]) {
-      const p = projectGlobe(la, 180, view);
-      label(`${-la}° S`, p.x + 4, p.y + 8);
-    }
+    const anchors = polarLabelAnchors(view, fontHeight);
+    drawLabel('80° S', anchors.lat80);
+    drawLabel('85° S', anchors.lat85);
     const pole = projectGlobe(-90, 0, view);
     ctx.beginPath();
     ctx.arc(pole.x, pole.y, 2, 0, Math.PI * 2);
     ctx.fill();
-    label(t('South pole'), pole.x + 6, pole.y + 9);
+    drawLabel(t('South pole'), anchors.pole);
   }
   ctx.restore();
 

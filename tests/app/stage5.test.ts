@@ -8,7 +8,15 @@ import { buildReport, serializeReport, type ReportSnapshot } from '../../src/app
 import { compassElevationMax, fitVerticalScale } from '../../src/app/projection';
 import { coordinateLabel } from '../../src/app/siteLabels';
 import { UTC } from '../../src/app/timeZone';
-import { CUSTOM_SITE_ID, hasTerrainCoverage, makeCustomSite } from '../../src/app/customSite';
+import {
+  CUSTOM_POINT_STORAGE_KEY,
+  CUSTOM_SITE_ID,
+  clearCustomPoint,
+  hasTerrainCoverage,
+  makeCustomSite,
+  readCustomPoint,
+  writeCustomPoint,
+} from '../../src/app/customSite';
 import { createWindowCache } from '../../src/app/windowCache';
 import {
   comparisonSummary,
@@ -240,5 +248,44 @@ describe('window cache with changing sites', () => {
     const hours = (ws: TimeWindow[]) => ws.reduce((a, w) => a + w.endMs - w.startMs, 0) / H;
     expect(hours(flat.sun)).toBeGreaterThan(hours(real.sun) + 500); // terrain hides the Sun a lot at Haworth
     expect(real.sun).toEqual(createWindowCache(createEngine({ ephemeris, sites })).get('haworth').sun);
+  });
+});
+
+function memoryStorage(initial: Record<string, string> = {}) {
+  const map = new Map(Object.entries(initial));
+  return {
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => void map.set(key, value),
+    removeItem: (key: string) => void map.delete(key),
+  };
+}
+
+describe('custom point persistence', () => {
+  it('returns null when storage is empty, disabled, malformed or out of bounds', () => {
+    expect(readCustomPoint(null)).toBeNull();
+    expect(readCustomPoint(memoryStorage())).toBeNull();
+    expect(readCustomPoint(memoryStorage({ [CUSTOM_POINT_STORAGE_KEY]: 'not-json' }))).toBeNull();
+    expect(readCustomPoint(memoryStorage({ [CUSTOM_POINT_STORAGE_KEY]: JSON.stringify({ latDeg: -95, lonDeg: 10, selected: true }) }))).toBeNull();
+    expect(readCustomPoint(memoryStorage({ [CUSTOM_POINT_STORAGE_KEY]: JSON.stringify({ latDeg: -86.7, lonDeg: Number.NaN, selected: true }) }))).toBeNull();
+    const throwing = {
+      getItem: () => { throw new Error('blocked'); },
+      setItem: () => { throw new Error('blocked'); },
+      removeItem: () => { throw new Error('blocked'); },
+    };
+    expect(readCustomPoint(throwing)).toBeNull();
+    expect(() => writeCustomPoint(throwing, { latDeg: -86.7, lonDeg: 336.3, selected: true })).not.toThrow();
+    expect(() => clearCustomPoint(throwing)).not.toThrow();
+  });
+
+  it('round-trips a saved custom point, normalizes west longitudes and clears cleanly', () => {
+    const store = memoryStorage();
+    writeCustomPoint(store, { latDeg: -86.7, lonDeg: -23.7, selected: true });
+    expect(readCustomPoint(store)).toEqual({ latDeg: -86.7, lonDeg: 336.3, selected: true });
+
+    writeCustomPoint(store, { latDeg: 0.674, lonDeg: 23.473, selected: false });
+    expect(readCustomPoint(store)).toEqual({ latDeg: 0.674, lonDeg: 23.473, selected: false });
+
+    clearCustomPoint(store);
+    expect(readCustomPoint(store)).toBeNull();
   });
 });

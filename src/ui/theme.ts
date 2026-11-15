@@ -31,6 +31,13 @@ const dark = {
   compassLevelOpacity: 0.28,
   compassRimOpacity: 0.35,
   globeRim: 'rgba(233, 237, 245, 0.3)',
+  globeLit: [182, 188, 202] as [number, number, number],
+  globeDark: [20, 25, 38] as [number, number, number],
+  globeLimbFloor: 0.72,
+  globeGridRgb: [233, 237, 245] as [number, number, number],
+  globeGridBoost: 1,
+  globeLabelFill: '#edf1f7',
+  globeLabelStroke: '#192736',
   track: 'rgba(233, 237, 245, 0.07)',
 };
 
@@ -63,6 +70,13 @@ const light: typeof dark = {
   compassLevelOpacity: 0.42,
   compassRimOpacity: 0.52,
   globeRim: '#60788d',
+  globeLit: [236, 241, 247],
+  globeDark: [138, 156, 174],
+  globeLimbFloor: 0.84,
+  globeGridRgb: [27, 47, 67],
+  globeGridBoost: 1.5,
+  globeLabelFill: '#1a2a3a',
+  globeLabelStroke: '#eef3f7',
   track: 'rgba(33, 63, 88, 0.11)',
 };
 

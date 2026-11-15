@@ -1,5 +1,14 @@
-import { describe, expect, it } from 'vitest';
-import { angularDistanceDeg, globeViewAt, nearestSite, projectGlobe, unprojectGlobe } from '../../src/app/globe';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  angularDistanceDeg,
+  clampGlobeLabel,
+  globeViewAt,
+  nearestSite,
+  polarLabelAnchors,
+  projectGlobe,
+  unprojectGlobe,
+} from '../../src/app/globe';
+import { applyTheme, theme } from '../../src/ui/theme';
 
 const poleView = { centerLatDeg: -90, centerLonDeg: 0, radiusPx: 100, cx: 150, cy: 150 };
 
@@ -105,5 +114,87 @@ describe('globeViewAt (opening animation: turn to the pole, then zoom into the p
   it('clamps progress outside 0..1', () => {
     expect(globeViewAt(5, 300)).toEqual(globeViewAt(1, 300));
     expect(globeViewAt(-1, 300)).toEqual(globeViewAt(0, 300));
+  });
+});
+
+describe('polar globe labels on small and large globes', () => {
+  it('keeps every corner of a label box inside the globe rim even near the edge', () => {
+    const sizePx = 136;
+    const panelRadius = sizePx / 2 - 2;
+    const pos = clampGlobeLabel(72, 131, 28, 10, sizePx, 'left');
+    const center = sizePx / 2;
+    for (const cx of [pos.left, pos.left + 28]) {
+      for (const cy of [pos.y - 5, pos.y + 5]) {
+        expect(Math.hypot(cx - center, cy - center)).toBeLessThanOrEqual(panelRadius - 4 + 1e-6);
+      }
+    }
+  });
+
+  it('places South pole clear of the Shackleton pin and inside the 85 S ring on a 136 px globe', () => {
+    for (const sizePx of [136, 276]) {
+      const view = globeViewAt(1, sizePx);
+      const shackleton = projectGlobe(-88.8, 124.7, view);
+      const lat85 = projectGlobe(-85, 180, view);
+      const fontHeight = 10;
+      const anchors = polarLabelAnchors(view, fontHeight);
+      const pos = clampGlobeLabel(anchors.pole.x, anchors.pole.y, 58, fontHeight, sizePx, anchors.pole.align);
+      const labelTop = pos.y - fontHeight / 2;
+      const labelBottom = pos.y + fontHeight / 2;
+      // Shackleton pin is 14x14 px centered at shackleton.(x, y)
+      expect(labelTop).toBeGreaterThan(shackleton.y + 7);
+      expect(labelBottom).toBeLessThan(lat85.y);
+      // Horizontal bounds fit cleanly inside the circle
+      const center = sizePx / 2;
+      const panelRadius = sizePx / 2 - 2;
+      for (const cx of [pos.left, pos.left + 58]) {
+        for (const cy of [labelTop, labelBottom]) {
+          expect(Math.hypot(cx - center, cy - center)).toBeLessThanOrEqual(panelRadius - 4 + 1e-6);
+        }
+      }
+    }
+  });
+
+  it('keeps 80 S and 85 S labels inside the rim and separated from each other on a 136 px globe', () => {
+    const sizePx = 136;
+    const view = globeViewAt(1, sizePx);
+    const fontHeight = 10;
+    const anchors = polarLabelAnchors(view, fontHeight);
+    const p85 = clampGlobeLabel(anchors.lat85.x, anchors.lat85.y, 28, fontHeight, sizePx, anchors.lat85.align);
+    const p80 = clampGlobeLabel(anchors.lat80.x, anchors.lat80.y, 28, fontHeight, sizePx, anchors.lat80.align);
+    expect(p80.y - fontHeight / 2).toBeGreaterThan(p85.y + fontHeight / 2);
+    const center = sizePx / 2;
+    const panelRadius = sizePx / 2 - 2;
+    for (const pos of [p85, p80]) {
+      for (const cx of [pos.left, pos.left + 28]) {
+        for (const cy of [pos.y - fontHeight / 2, pos.y + fontHeight / 2]) {
+          expect(Math.hypot(cx - center, cy - center)).toBeLessThanOrEqual(panelRadius - 4 + 1e-6);
+        }
+      }
+    }
+  });
+});
+
+describe('globe palette across dark and light themes', () => {
+  it('switches the globe shading, grid and label colors to a lighter palette in light mode', () => {
+    const root = { dataset: {} as Record<string, string> };
+    vi.stubGlobal('document', { documentElement: root, querySelector: () => null });
+    try {
+      applyTheme('dark');
+      const darkUnlit = [...theme.globeDark];
+      const darkLit = [...theme.globeLit];
+      const darkLabel = theme.globeLabelFill;
+
+      applyTheme('light');
+      const avg = (rgb: readonly number[]) => (rgb[0] + rgb[1] + rgb[2]) / 3;
+      expect(avg(theme.globeDark)).toBeGreaterThan(120);
+      expect(avg(theme.globeLit)).toBeGreaterThan(avg(theme.globeDark) + 40);
+      expect(avg(theme.globeDark)).toBeGreaterThan(avg(darkUnlit) + 80);
+      expect(avg(theme.globeLit)).toBeGreaterThan(avg(darkLit));
+      expect(theme.globeLabelFill).not.toBe(darkLabel);
+      expect(theme.globeGridRgb).not.toEqual([233, 237, 245]);
+    } finally {
+      applyTheme('dark');
+      vi.unstubAllGlobals();
+    }
   });
 });

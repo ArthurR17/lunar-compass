@@ -16,14 +16,14 @@ NASA Space Apps Challenge 2026, challenge "Lunar Landing Site Navigator". Create
 - **Fixed landing.** Opening a comparison pauses the animation and fixes the landing time. The table depends only on the landing, the mission length and the delay; playing moves both skies through the same time since landing (T+). "Land at the time shown" moves the landing.
 - **Explorer mode.** The **Why?** button shows three short notes for the public (why the Sun is so low, why nights are so long, why small changes matter). Every number in them comes from the engine and is checked by a test. Off (Planner mode) by default; the choice is remembered.
 - **Export report.** HTML (printable to PDF), CSV or JSON with the context, readings, next events, mission summary and method; optional visibility windows, camera and scenario B with differences. Coordinates are written with N/S and E/W, and a custom point is marked "geometric only" or "reduced terrain model".
-- **Settings.** English or Brazilian Portuguese, reference time zone (UTC by default, any IANA zone), dark or light theme, four text sizes, accent color and optional technical sky overlays. A short guided tour is offered on the first visit.
+- **Settings.** English by default on the first visit (Brazilian Portuguese available and saved across visits), reference time zone (UTC by default, any IANA zone), dark or light theme, four text sizes, accent color and optional technical sky overlays. A short guided tour is offered on the first visit.
 
 Disc sizes and terrain heights are drawn larger than life by default (3×, or 2× while comparing) and the screen says so; "Show true scale" switches to 1×. When the Sun or Earth climbs high (away from the poles) the heights are reduced toward true scale so it stays in view, and the scale label says so. Directions and rise and set times are always exact.
 
 **Not modeled:** eclipses (of the Sun by the Earth), power output and radio-link budgets. Visibility is geometric: the center of the disc above the terrain.
 
 ## Status
-Feature complete for the NASA Space Apps Challenge 2026. To publish the static site, run `npm run build` and serve `dist/`, or run the included GitHub Pages workflow (`.github/workflows/pages.yml`, manual).
+Feature complete for the NASA Space Apps Challenge 2026. To publish the static site, run `npm run build` and serve `dist/`, or use the included GitHub Pages workflow (`.github/workflows/pages.yml`).
 
 ## 30-second demo
 Time → **Featured moment**, **Pause**, **Next sunrise** (IM-2 target, sunrise of 15 Nov 2026 at 11:15 UTC) → Mission → **Compare sites** (336 h versus 116 h of sunlight in 14 days, 25 km apart) → **+1 week** (336 h → 198 h).

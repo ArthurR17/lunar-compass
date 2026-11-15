@@ -109,3 +109,55 @@ export function globeViewAt(progress: number, sizePx: number): GlobeView {
     cy: sizePx / 2,
   };
 }
+
+export interface GlobeLabelAnchor {
+  x: number;
+  y: number;
+  align: 'left' | 'center';
+}
+
+/**
+ * Clamp a label box (width x height, vertically centered at y) so all four corners stay
+ * inside the globe circle with a 4 px inner margin.
+ */
+export function clampGlobeLabel(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  sizePx: number,
+  align: 'left' | 'center' = 'left',
+): { left: number; y: number } {
+  const center = sizePx / 2;
+  const maxRadius = Math.max(1, center - 6);
+  const halfH = height / 2;
+  const maxDy = Math.sqrt(Math.max(0, maxRadius * maxRadius - (width / 2) ** 2));
+  const maxCenterOffset = Math.max(0, maxDy - halfH);
+  const clampedY = Math.min(center + maxCenterOffset, Math.max(center - maxCenterOffset, y));
+  const dy = Math.abs(clampedY - center) + halfH;
+  const rim = Math.sqrt(Math.max(0, maxRadius * maxRadius - dy * dy));
+  const desiredLeft = align === 'center' ? x - width / 2 : x;
+  const left = width >= 2 * rim
+    ? center - width / 2
+    : Math.max(center - rim, Math.min(desiredLeft, center + rim - width));
+  return { left, y: clampedY };
+}
+
+/**
+ * Anchors for polar cap grid labels: South pole sits centered below the pole dot and clear
+ * of the nearby Shackleton pin; 80 S sits inside its parallel so it stays clear of the bottom rim.
+ */
+export function polarLabelAnchors(view: GlobeView, fontHeight: number): {
+  pole: GlobeLabelAnchor;
+  lat85: GlobeLabelAnchor;
+  lat80: GlobeLabelAnchor;
+} {
+  const pole = projectGlobe(-90, 0, view);
+  const p85 = projectGlobe(-85, 180, view);
+  const p80 = projectGlobe(-80, 180, view);
+  return {
+    pole: { x: pole.x, y: pole.y + 17 + fontHeight / 2, align: 'center' },
+    lat85: { x: p85.x + 4, y: p85.y + 7, align: 'left' },
+    lat80: { x: p80.x + 4, y: p80.y - 7, align: 'left' },
+  };
+}

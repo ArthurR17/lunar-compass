@@ -7,7 +7,7 @@ import { downloadedAppData, loadAppData, type AppData } from './app/loadData';
 import { decimal, initializeLanguage, onLanguageChange, t } from './app/i18n';
 import { createWindowCache, findFeaturedMoment, nextStart } from './app/windowCache';
 import { advanceClock, frameDelta, liveClock, REAL_TIME_SPEED } from './app/clock';
-import { CUSTOM_SITE_ID, hasTerrainCoverage, makeCustomSite, type ComputedTerrain } from './app/customSite';
+import { CUSTOM_SITE_ID, hasTerrainCoverage, makeCustomSite, readCustomPoint, writeCustomPoint, type ComputedTerrain } from './app/customSite';
 import { createTerrainClient, SupersededError, terrainBaseUrl } from './terrain/terrainClient';
 import {
   aimSkyViewport, compassElevationMax, dragSkyAim, easeFocusProgress, easeSkyAim, fitVerticalScale, focusDurationMs, frameSkyPair, MAX_SKY_FOV, MIN_SKY_FOV,
@@ -120,6 +120,13 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   let engine = makeEngine(registry.all());
   const cache = createWindowCache({ coverage: engine.coverage, windows: (...args) => engine.windows(...args) });
   const terrain = createTerrainClient(terrainBaseUrl(import.meta.env.BASE_URL, document.baseURI));
+  const storage = (() => {
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  })();
   const resolveSite = (id: string): SiteData => {
     const site = registry.resolve(id);
     if (!site) throw new Error(`Unknown site "${id}"`);
@@ -408,6 +415,8 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     pickedNote = '';
     timelineKey = '';
     for (const input of siteList.querySelectorAll<HTMLInputElement>('input')) input.checked = input.value === site.id;
+    const custom = registry.resolve(CUSTOM_SITE_ID);
+    if (custom) writeCustomPoint(storage, { latDeg: custom.latDeg, lonDeg: custom.lonDeg, selected: site.id === CUSTOM_SITE_ID });
     announce(t('Showing {site}', { site: site.name }));
     invalidate();
   }
@@ -441,6 +450,7 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     const flat = makeCustomSite(latDeg, lonDeg);
     installCustomSite(flat);
     if (options.select) setSite(flat);
+    else writeCustomPoint(storage, { latDeg, lonDeg: flat.lonDeg, selected: state.site.id === CUSTOM_SITE_ID });
     if (!hasTerrainCoverage(latDeg)) {
       terrainNote = '';
       return;
@@ -1155,13 +1165,6 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   const whyToggle = el<HTMLButtonElement>('why-toggle');
   const whyNotes = el<HTMLElement>('why-notes');
   const whyList = el<HTMLElement>('why-notes-list');
-  const storage = (() => {
-    try {
-      return window.localStorage;
-    } catch {
-      return null;
-    }
-  })();
   function renderWhyNotes(): void {
     const on = readWhyNotes(storage);
     whyToggle.setAttribute('aria-pressed', String(on));
@@ -1590,6 +1593,10 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     el('about-coverage').textContent = t('Data covers {start} to {end}', { start: dateTimeText(startMs), end: dateTimeText(endMs) });
   }
   updateTimeZoneLabels();
+  const savedCustomPoint = readCustomPoint(storage);
+  if (savedCustomPoint) {
+    setCustomPoint(savedCustomPoint.latDeg, savedCustomPoint.lonDeg, { select: savedCustomPoint.selected });
+  }
   onLanguageChange(() => {
     updateTimeZoneLabels();
     const custom = registry.resolve(CUSTOM_SITE_ID);
