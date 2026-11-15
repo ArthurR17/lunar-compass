@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#141820" />
+    <meta
+      name="description"
+      content="Lunar Compass: see where the Sun and the Earth sit above the real terrain at lunar south pole landing sites, and how long until sunset and Earthset."
+    />
+    <title>Lunar Compass</title>
+    <style>
+      .app-loading {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        box-sizing: border-box;
+        background: var(--ink, #141820);
+        color: var(--text, #edf1f7);
+        font-family: var(--font, system-ui, sans-serif);
+        text-align: center;
+      }
+      .app-loading:not([hidden]) ~ .skip-link,
+      #app[aria-busy='true'] {
+        visibility: hidden;
+      }
+      .app-loading[hidden],
+      .app-loading-error,
+      [data-startup-error] .app-loading-progress {
+        display: none;
+      }
+      [data-startup-error] .app-loading-error {
+        display: block;
+      }
+    </style>
+    <script>
+      performance.mark('lunar-compass-startup');
+      window.addEventListener('error', (event) => {
+        if (!event.target?.matches?.('script[type="module"], link[rel="stylesheet"], link[rel="modulepreload"]')) return;
+        if (!document.getElementById('app-loading')?.hidden) document.documentElement.setAttribute('data-startup-error', '');
+      }, true);
+      document.addEventListener('click', (event) => {
+        if (event.target?.id === 'app-loading-retry') location.reload();
+      });
+    </script>
+  </head>
+  <body>
+    <section id="app-loading" class="app-loading" aria-labelledby="app-loading-title">
+      <div class="app-loading-content">
+        <span class="app-loading-mark" aria-hidden="true"></span>
+        <h1 id="app-loading-title" translate="no">Lunar Compass</h1>
+        <div class="app-loading-progress">
+          <p role="status">Loading sky and terrain…</p>
+          <div class="app-loading-track" aria-hidden="true"></div>
+        </div>
+        <div class="app-loading-error">
+          <p role="alert">Lunar Compass could not finish loading. Check the connection and try again.</p>
+          <button type="button" id="app-loading-retry" class="primary">Try again</button>
+        </div>
+      </div>
+    </section>
+    <a class="skip-link" href="#time-controls">Skip to time controls</a>
+    <main id="app" class="app" aria-busy="true" inert>
+      <section id="time-controls" class="time-controls" aria-label="Time controls" tabindex="-1">
+        <div class="time-toolbar">
+          <button type="button" id="play" class="primary" disabled>Pause</button>
+          <div class="clock-readout">
+            <p id="clock" class="clock"></p>
+            <span id="clock-mode" class="clock-mode" hidden></span>
+          </div>
+          <p id="featured" class="featured" hidden></p>
+          <select id="timeline-range" class="timeline-range" aria-label="Timeline range"></select>
+        </div>
+        <canvas
+          id="timeline"
+          class="timeline"
+          tabindex="0"
+          role="slider"
+          aria-label="Date and time. Bars show when the Sun and the Earth are visible."
+          aria-orientation="horizontal"
+        ></canvas>
+        <div id="timeline-resize" class="timeline-grip" role="separator" tabindex="0" aria-label="Resize timeline area" aria-orientation="horizontal" aria-controls="time-controls"></div>
+      </section>
+
+      <div class="workbench">
+        <nav class="tool-rail" aria-label="Tools">
+          <button type="button" data-panel-toggle="sites" aria-controls="panel-sites" aria-expanded="false" aria-label="Landing sites">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+            <span class="tool-label">Sites</span>
+          </button>
+          <button type="button" data-panel-toggle="time" aria-controls="panel-time" aria-expanded="false" aria-label="Time settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <span class="tool-label">Time</span>
+          </button>
+          <button type="button" data-panel-toggle="view" aria-controls="panel-view" aria-expanded="false" aria-label="Sky view">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m16 8-2 6-6 2 2-6 6-2Z"/></svg>
+            <span class="tool-label">View</span>
+          </button>
+          <button type="button" data-panel-toggle="readings" aria-controls="panel-readings" aria-expanded="false" aria-label="Sky readings">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18m-11-5v10"/></svg>
+            <span class="tool-label">Readings</span>
+          </button>
+          <button type="button" data-panel-toggle="mission" aria-controls="panel-mission" aria-expanded="false" aria-label="Mission comparison">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/></svg>
+            <span class="tool-label">Mission</span>
+          </button>
+          <button type="button" id="why-toggle" class="tool-why" aria-pressed="false" aria-controls="why-notes" aria-label="Explorer mode: show Why? notes">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.6"/><circle cx="12" cy="16.9" r=".6"/></svg>
+            <span class="tool-label">Why?</span>
+          </button>
+          <button type="button" id="report-toggle" class="tool-report" aria-haspopup="dialog" aria-controls="app-report" aria-expanded="false" aria-label="Export report">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3H5v18h14v-5M13 3v6h6l-6-6M15 13h7m-3-3 3 3-3 3M8 17h4M8 13h3"/></svg>
+            <span class="tool-label">Report</span>
+          </button>
+          <button type="button" id="settings-toggle" class="tool-settings" aria-haspopup="dialog" aria-controls="app-settings" aria-expanded="false" aria-label="Settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 3h5l.6 2.8 2.2 1.3 2.7-.9 2.5 4.3-2.1 1.9v2.3l2.1 1.8-2.5 4.3-2.7-.9-2.2 1.2-.6 2.9h-5l-.6-2.9-2.2-1.2-2.7.9-2.5-4.3 2.1-1.8v-2.3l-2.1-1.9L4 6.2l2.7.9 2.2-1.3Z" transform="translate(2 0) scale(.83)"/><circle cx="12" cy="11.2" r="2.8"/></svg>
+            <span class="tool-label" data-language-key="Settings (tool)">Settings</span>
+          </button>
+        </nav>
+        <div class="workspace">
+          <div class="dock-slot" data-dock-slot="left" hidden>
+            <aside id="workspace-left" class="tool-dock" aria-label="Left panels" tabindex="0"></aside>
+            <div class="dock-grip" data-dock-resize="left" role="separator" tabindex="0" aria-label="Resize left dock" aria-controls="workspace-left"></div>
+          </div>
+          <figure class="sky-view">
+            <div class="sky-stage">
+              <canvas
+                id="sky"
+                class="sky"
+                tabindex="0"
+                role="img"
+                aria-label="Sky above the selected landing site. Drag the sky to look around, or drag either scale to adjust one angle. Scroll the sky to zoom. Arrow keys also move the camera."
+              ></canvas>
+              <p id="band-a" class="band-label" hidden>
+                <span class="band-name-row"><span class="band-letter">A</span><span class="band-name overflow-label"><span class="overflow-text"></span></span></span>
+                <small class="overflow-label"><span class="overflow-text"></span></small>
+              </p>
+              <p id="band-b" class="band-label" hidden>
+                <span class="band-name-row"><span class="band-letter">B</span><span class="band-name overflow-label"><span class="overflow-text"></span></span></span>
+                <small class="overflow-label"><span class="overflow-text"></span></small>
+              </p>
+              <aside id="why-notes" class="why-notes" aria-labelledby="why-notes-heading" hidden>
+                <h2 id="why-notes-heading" class="sr-only">Why? notes</h2>
+                <div id="why-notes-list" class="why-notes-list"></div>
+              </aside>
+              <div class="sky-zoom sky-zoom-overlay" role="group" aria-label="Sky zoom">
+                <button type="button" data-sky-zoom="out" aria-label="Zoom out" title="Zoom out" aria-disabled="true">−</button>
+                <span class="sky-fov">
+                  <button type="button" class="sky-fov-trigger" aria-label="Edit horizontal field of view, 180 degrees">180</button>
+                  <input type="text" inputmode="numeric" value="180" aria-label="Horizontal field of view" hidden />
+                  <span aria-hidden="true">°</span>
+                </span>
+                <button type="button" data-sky-zoom="in" aria-label="Zoom in" title="Zoom in">+</button>
+              </div>
+            </div>
+            <dialog id="app-settings" class="settings-dialog" aria-labelledby="settings-title">
+              <div class="settings-titlebar">
+                <h2 id="settings-title">Settings</h2>
+                <button type="button" class="settings-close close-icon" aria-label="Close settings"></button>
+              </div>
+              <div class="settings-searchbar">
+                <div class="settings-searchbox">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
+                  <label class="sr-only" for="settings-search">Search settings</label>
+                  <input id="settings-search" type="search" placeholder="Search settings" autocomplete="off" data-dialog-focus>
+                </div>
+              </div>
+              <div class="settings-layout">
+                <nav class="settings-nav" aria-label="Settings categories">
+                  <button type="button" data-settings-category="all" aria-current="true">All settings</button>
+                  <button type="button" data-settings-category="appearance">Appearance</button>
+                  <button type="button" data-settings-category="sky" data-language-key="Sky display (category)">Sky display</button>
+                  <button type="button" data-settings-category="technical">Technical</button>
+                </nav>
+                <div class="settings-content">
+                  <p id="settings-results" class="sr-only" role="status"></p>
+                  <p id="settings-empty" class="settings-empty" hidden>No settings found. Try a different search or category.</p>
+                  <section class="settings-group" data-settings-group="appearance" aria-labelledby="settings-appearance">
+                    <h3 id="settings-appearance">Appearance</h3>
+                    <div class="settings-row" data-setting="theme">
+                      <label for="display-theme">Color theme</label>
+                      <p id="display-theme-description">Choose a dark or light palette for the interface and sky view.</p>
+                      <select id="display-theme" aria-describedby="display-theme-description">
+                        <option value="dark">Dark</option>
+                        <option value="light">Light</option>
+                      </select>
+                    </div>
+                    <div class="settings-row" data-setting="fontSize">
+                      <label for="display-font-size">Text size</label>
+                      <p id="display-font-description">Change the size of text throughout the app, including the sky and timeline labels.</p>
+                      <select id="display-font-size" aria-describedby="display-font-description">
+                        <option value="small">Small</option>
+                        <option value="normal" selected>Normal</option>
+                        <option value="large">Large</option>
+                        <option value="extra">Extra large</option>
+                      </select>
+                    </div>
+                    <div class="settings-row" data-setting="language">
+                      <label for="display-language">Language</label>
+                      <p id="display-language-description">Choose the language used throughout Lunar Compass.</p>
+                      <select id="display-language" aria-describedby="display-language-description">
+                        <option value="en" lang="en">English</option>
+                        <option value="pt-BR" lang="pt-BR">Português (Brasil)</option>
+                      </select>
+                    </div>
+                    <div class="settings-row" data-setting="timeZone">
+                      <label for="display-time-zone">Reference time zone</label>
+                      <p id="display-time-zone-description">Use this time zone for displayed dates, date entry, and calendar days in mission planning.</p>
+                      <div class="time-zone-controls">
+                        <input type="search" id="time-zone-search" aria-label="Find a time zone" placeholder="Find a time zone" autocomplete="off">
+                        <select id="display-time-zone" aria-describedby="display-time-zone-description"></select>
+                        <p id="time-zone-empty" role="status" hidden>No matching time zones.</p>
+                      </div>
+                    </div>
+                    <div class="settings-row" data-setting="accent">
+                      <label for="display-accent">Accent color</label>
+                      <p id="display-accent-description">Choose the highlight color for buttons and selection indicators.</p>
+                      <select id="display-accent" aria-describedby="display-accent-description">
+                        <option value="blue">Lunar blue</option>
+                        <option value="amber">Amber</option>
+                        <option value="silver">Silver</option>
+                      </select>
+                    </div>
+                    <div class="settings-row" data-setting="toolLabels">
+                      <label for="display-labels">Tool labels</label>
+                      <p id="display-labels-description">Show names below the icons in the tool menu.</p>
+                      <input id="display-labels" type="checkbox" aria-describedby="display-labels-description" checked>
+                    </div>
+                  </section>
+                  <section class="settings-group" data-settings-group="sky" aria-labelledby="settings-sky">
+                    <h3 id="settings-sky">Sky display</h3>
+                    <div class="settings-row" data-setting="stars">
+                      <label for="display-stars">Star backdrop</label>
+                      <p id="display-stars-description">Show decorative stars behind the Sun and Earth.</p>
+                      <input id="display-stars" type="checkbox" aria-describedby="display-stars-description" checked>
+                    </div>
+                    <div class="settings-row" data-setting="horizonGuide">
+                      <label for="display-horizon">Horizon guide</label>
+                      <p id="display-horizon-description">Show a dashed guide at 0° elevation.</p>
+                      <input id="display-horizon" type="checkbox" aria-describedby="display-horizon-description" checked>
+                    </div>
+                    <div class="settings-row" data-setting="offscreenBodyDetails">
+                      <label for="display-offscreen-details">Off-screen direction details</label>
+                      <p id="display-offscreen-description">Show how many degrees the Sun or Earth is above, below, left or right of the camera aim.</p>
+                      <input id="display-offscreen-details" type="checkbox" aria-describedby="display-offscreen-description">
+                    </div>
+                    <div class="settings-row" data-setting="inViewBodyDetails">
+                      <label for="display-in-view-details">In-view body details</label>
+                      <p id="display-in-view-description">Show each body's clearance above the terrain or whether it is hidden behind it.</p>
+                      <input id="display-in-view-details" type="checkbox" aria-describedby="display-in-view-description" checked>
+                    </div>
+                  </section>
+                  <section class="settings-group" data-settings-group="technical" aria-labelledby="settings-technical">
+                    <h3 id="settings-technical">Technical sky overlays</h3>
+                    <div class="settings-row" data-setting="angularGrid">
+                      <label for="display-angular-grid">Angular grid</label>
+                      <p id="display-angular-grid-description">Draw azimuth and elevation lines. The spacing adjusts with zoom and appears below the sky.</p>
+                      <input id="display-angular-grid" type="checkbox" aria-describedby="display-angular-grid-description">
+                    </div>
+                    <div class="settings-row" data-setting="cardinalGuides">
+                      <label for="display-cardinal-guides">Cardinal guides</label>
+                      <p id="display-cardinal-guides-description">Mark north, east, south and west with dashed reference lines.</p>
+                      <input id="display-cardinal-guides" type="checkbox" aria-describedby="display-cardinal-guides-description">
+                    </div>
+                    <div class="settings-row" data-setting="intermediateCardinals">
+                      <label for="display-intermediate-cardinals">Intermediate compass points</label>
+                      <p id="display-intermediate-cardinals-description">Add bearings every 22.5° to the lower compass scale when there is room.</p>
+                      <input id="display-intermediate-cardinals" type="checkbox" aria-describedby="display-intermediate-cardinals-description">
+                    </div>
+                    <div class="settings-row" data-setting="azimuthDegrees">
+                      <label for="display-azimuth-degrees">Azimuth labels in degrees</label>
+                      <p id="display-azimuth-degrees-description">Replace compass letters on the lower scale with degrees measured clockwise from lunar north.</p>
+                      <input id="display-azimuth-degrees" type="checkbox" aria-describedby="display-azimuth-degrees-description">
+                    </div>
+                    <div class="settings-row" data-setting="cameraReticle">
+                      <label for="display-camera-reticle">Camera reticle</label>
+                      <p id="display-camera-reticle-description">Mark the exact center of the camera during panning, zoom and tracking.</p>
+                      <input id="display-camera-reticle" type="checkbox" aria-describedby="display-camera-reticle-description">
+                    </div>
+                    <div class="settings-row" data-setting="technicalReadout">
+                      <label for="display-technical-readout">Technical readout</label>
+                      <p id="display-technical-readout-description">Show camera azimuth and elevation, horizontal and vertical field of view, and the angular separation of the Sun and Earth.</p>
+                      <input id="display-technical-readout" type="checkbox" aria-describedby="display-technical-readout-description">
+                    </div>
+                    <div class="settings-row" data-setting="cursorReadout">
+                      <label for="display-cursor-readout">Cursor coordinates and terrain</label>
+                      <p id="display-cursor-readout-description">Follow the cursor with crossed lines. Read the direction from the landing site and its angular clearance above or below the terrain horizon.</p>
+                      <input id="display-cursor-readout" type="checkbox" aria-describedby="display-cursor-readout-description">
+                    </div>
+                  </section>
+                </div>
+              </div>
+            </dialog>
+            <dialog id="app-report" class="settings-dialog report-dialog" aria-labelledby="report-title">
+              <div class="settings-titlebar">
+                <h2 id="report-title" tabindex="-1" data-dialog-focus>Export report</h2>
+                <button type="button" class="settings-close close-icon" aria-label="Close report export"></button>
+              </div>
+              <div class="settings-content report-content">
+                <form id="report-form" class="report-form">
+                  <section class="report-context" aria-labelledby="report-context-heading">
+                    <h3 id="report-context-heading">Simulation snapshot</h3>
+                    <p id="report-sites"></p>
+                    <p id="report-time"></p>
+                    <button type="button" id="report-refresh">Capture again</button>
+                    <label class="check-option"><input id="report-compare" type="checkbox" checked> Include scenario B and differences</label>
+                  </section>
+                  <div class="report-options">
+                    <div class="report-fields">
+                      <label class="field"><span>Report title</span><input id="report-name" type="text" maxlength="100" placeholder="Lunar simulation report"></label>
+                      <label class="field"><span>File format</span>
+                        <select id="report-format" aria-describedby="report-format-description">
+                          <option value="html">HTML · Print or save as PDF</option>
+                          <option value="csv">CSV · Spreadsheet</option>
+                          <option value="json">JSON · Structured data</option>
+                        </select>
+                      </label>
+                      <p id="report-format-description" class="report-hint"></p>
+                      <label class="field"><span>Planning window after landing</span>
+                        <select id="report-mission">
+                          <option value="7">7 days</option><option value="14" selected>14 days</option><option value="cycle">1 lunar cycle</option>
+                        </select>
+                      </label>
+                    </div>
+                    <fieldset class="report-sections">
+                      <legend>Report sections</legend>
+                      <p class="report-hint">The landing site, coordinates and simulation time are always included.</p>
+                      <label class="check-option"><input type="checkbox" value="sky" data-report-section checked> Sun and Earth readings</label>
+                      <label class="check-option"><input type="checkbox" value="events" data-report-section checked> Next horizon events</label>
+                      <label class="check-option"><input type="checkbox" value="planning" data-report-section checked> Mission planning summary</label>
+                      <label class="check-option"><input type="checkbox" value="windows" data-report-section> Visibility windows during the mission</label>
+                      <label class="check-option"><input type="checkbox" value="camera" data-report-section> Camera and field of view</label>
+                      <label class="check-option"><input type="checkbox" value="method" data-report-section checked> Sources and interpretation</label>
+                    </fieldset>
+                    <div class="report-actions">
+                      <button type="submit" class="primary">Download report</button>
+                      <p id="report-status" class="report-hint" role="status"></p>
+                    </div>
+                  </div>
+                </form>
+              </div>
+            </dialog>
+            <figcaption class="sky-caption" tabindex="0">
+              <span id="site-kind"></span>
+              <span id="scale-text"></span>
+              <div id="sky-technical" class="sky-technical" aria-label="Sky measurements" hidden>
+                <p id="sky-technical-a"></p>
+                <p id="sky-technical-b" hidden></p>
+                <p id="sky-technical-scale" hidden></p>
+              </div>
+              <div id="sky-cursor" class="sky-cursor" role="group" aria-label="Cursor measurements" hidden>
+                <strong><span>Cursor</span><span id="sky-cursor-band"></span></strong>
+                <span>AZ <b id="sky-cursor-az">—</b></span>
+                <span>EL <b id="sky-cursor-el">—</b></span>
+                <span><span>Terrain horizon</span> <b id="sky-cursor-horizon">—</b></span>
+                <span><span>Clearance</span> <b id="sky-cursor-margin">—</b></span>
+              </div>
+            </figcaption>
+          </figure>
+          <div class="dock-slot" data-dock-slot="right" hidden>
+            <aside id="workspace-right" class="tool-dock" aria-label="Right panels" tabindex="0"></aside>
+            <div class="dock-grip" data-dock-resize="right" role="separator" tabindex="0" aria-label="Resize right dock" aria-controls="workspace-right"></div>
+          </div>
+          <div class="dock-slot" data-dock-slot="bottom" hidden>
+            <aside id="workspace-bottom" class="tool-dock" aria-label="Lower panels" tabindex="0"></aside>
+            <div class="dock-grip" data-dock-resize="bottom" role="separator" tabindex="0" aria-label="Resize lower dock" aria-controls="workspace-bottom"></div>
+          </div>
+          <div class="drop-zone" data-drop-dock="left" aria-hidden="true"><span>Left</span></div>
+          <div class="drop-zone" data-drop-dock="right" aria-hidden="true"><span>Right</span></div>
+          <div class="drop-zone" data-drop-dock="bottom" aria-hidden="true"><span>Below</span></div>
+        </div>
+      </div>
+
+      <footer class="status-bar">
+        <div class="footer-identity">
+          <h1 translate="no">Lunar Compass</h1>
+          <p class="footer-site">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+            <span id="site-title">Landing site</span>
+          </p>
+        </div>
+        <div id="countdowns" class="counters" aria-label="Event countdowns">
+          <span class="counter-context">Site A</span>
+          <div class="counter is-sun">
+            <p id="c-sun-label" class="counter-label"></p>
+            <p id="c-sun-value" class="counter-value"></p>
+            <p id="c-sun-note" class="counter-note"></p>
+          </div>
+          <div class="counter is-earth">
+            <p id="c-earth-label" class="counter-label"></p>
+            <p id="c-earth-value" class="counter-value"></p>
+            <p id="c-earth-note" class="counter-note"></p>
+          </div>
+        </div>
+        <div class="footer-actions">
+          <button type="button" class="footer-about" data-panel-toggle="data" aria-controls="panel-data" aria-expanded="false">About the data</button>
+          <button type="button" id="help-toggle" class="footer-help" aria-label="Help and app information" aria-haspopup="dialog" aria-controls="app-help">?</button>
+        </div>
+      </footer>
+
+      <div id="workspace-storage" hidden>
+        <section id="panel-sites" class="workspace-panel" data-panel="sites" aria-labelledby="sites-heading">
+          <header class="panel-header"><h2 id="sites-heading" class="overflow-label"><span class="overflow-text">Landing sites</span></h2></header>
+          <div class="panel-body picker">
+            <p id="site-provenance" class="site-provenance"></p>
+            <div class="globe-wrap">
+              <canvas
+                id="globe"
+                class="globe"
+                role="img"
+                aria-label="The Moon turned to its south pole, with the landing sites marked. The same sites are in the list below."
+              ></canvas>
+              <div id="globe-pins" class="globe-pins"></div>
+            </div>
+            <div class="picker-side">
+              <form id="point-form" class="point-form" novalidate aria-labelledby="point-title">
+                <p id="point-title" class="point-title">Any point on the Moon</p>
+                <label class="field">
+                  <span>Latitude</span>
+                  <input id="point-lat" name="latitude" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="-85.2…" aria-describedby="point-error" />
+                </label>
+                <label class="field">
+                  <span>Longitude</span>
+                  <input id="point-lon" name="longitude" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="31.5…" aria-describedby="point-error" />
+                </label>
+                <button type="submit">Show this point</button>
+                <p id="point-error" class="point-error" role="alert"></p>
+              </form>
+              <p id="terrain-status" class="terrain-status" hidden></p>
+              <div class="globe-legend">
+                <p id="globe-note" class="globe-note"></p>
+                <div id="globe-note-sizing" aria-hidden="true"></div>
+              </div>
+              <div id="site-list" class="site-list" role="radiogroup" aria-labelledby="sites-heading"></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="panel-time" class="workspace-panel" data-panel="time" aria-labelledby="time-heading">
+          <header class="panel-header"><h2 id="time-heading" class="overflow-label"><span class="overflow-text">Time settings</span></h2></header>
+          <div class="panel-body panel-controls time-settings">
+            <label class="field">
+              <span id="when-label">Date and time (UTC)</span>
+              <input id="when" name="when" type="datetime-local" step="1" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span>Speed</span>
+              <select id="speed" name="speed">
+                <option value="1000" selected>Real time</option>
+                <option value="3600000">1 hour per second</option>
+                <option value="21600000">6 hours per second</option>
+                <option value="86400000">1 day per second</option>
+                <option value="259200000">3 days per second</option>
+              </select>
+            </label>
+            <div class="control-group" role="group" aria-label="Jump to">
+              <span>Jump to</span>
+              <div class="control-row">
+                <button type="button" id="go-featured">Featured moment</button>
+                <button type="button" id="go-now">Now</button>
+                <button type="button" id="go-sunrise" title="The start of the next lunar day at this site">Next sunrise</button>
+              </div>
+            </div>
+            <label class="field">
+              <span>Timeline range</span>
+              <select id="settings-range"></select>
+            </label>
+          </div>
+        </section>
+
+        <section id="panel-view" class="workspace-panel" data-panel="view" aria-labelledby="view-heading">
+          <header class="panel-header"><h2 id="view-heading" class="overflow-label"><span class="overflow-text">Sky view</span></h2></header>
+          <div class="panel-body panel-controls sky-view-settings">
+            <canvas id="compass" class="compass" role="img" aria-label="Compass showing the whole horizon, the Sun and Earth, and the field of view of the main window."></canvas>
+            <div class="control-group" role="group" aria-label="Camera focus">
+              <span>Focus</span>
+              <div class="control-row">
+                <button type="button" data-focus="both" aria-pressed="false">Sun and Earth</button>
+                <button type="button" data-focus="sun" aria-pressed="false">Sun</button>
+                <button type="button" data-focus="earth" aria-pressed="false">Earth</button>
+              </div>
+            </div>
+            <div class="control-group" role="group" aria-label="Horizontal field of view">
+              <span>Field of view</span>
+              <div class="sky-zoom">
+                <button type="button" data-sky-zoom="out" aria-label="Zoom out" title="Zoom out" aria-disabled="true">−</button>
+                <span class="sky-fov">
+                  <button type="button" class="sky-fov-trigger" aria-label="Edit horizontal field of view, 180 degrees">180</button>
+                  <input type="text" inputmode="numeric" value="180" aria-label="Horizontal field of view" hidden />
+                  <span aria-hidden="true">°</span>
+                </span>
+                <button type="button" data-sky-zoom="in" aria-label="Zoom in" title="Zoom in">+</button>
+              </div>
+            </div>
+            <button type="button" id="scale-toggle">Show true scale</button>
+            <div class="control-row workspace-controls" role="group" aria-label="Workspace preferences">
+              <label class="check-option"><input type="checkbox" id="show-countdowns" checked /> Event countdowns</label>
+              <button type="button" id="workspace-reset">Restore defaults</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="panel-readings" class="workspace-panel" data-panel="readings" aria-labelledby="readings-heading">
+          <header class="panel-header"><h2 id="readings-heading" class="overflow-label"><span class="overflow-text">Sky readings</span></h2></header>
+          <div class="panel-body sky-readings">
+            <details class="reading-options">
+              <summary>Visible readings</summary>
+              <div class="reading-options-list">
+                <label class="check-option"><input type="checkbox" data-reading-option value="elevation" checked /> Elevation</label>
+                <label class="check-option"><input type="checkbox" data-reading-option value="direction" checked /> Direction</label>
+                <label class="check-option"><input type="checkbox" data-reading-option value="terrain" checked /> Terrain there</label>
+                <label class="check-option"><input type="checkbox" data-reading-option value="disc" checked /> Disc in view</label>
+                <label class="check-option"><input type="checkbox" data-reading-option value="clearance" checked /> Terrain clearance</label>
+                <label class="check-option"><input type="checkbox" data-reading-option value="diameter" checked /> Angular diameter</label>
+              </div>
+            </details>
+            <table class="readings">
+              <thead>
+                <tr>
+                  <th scope="col">Reading</th>
+                  <th scope="col" class="is-sun">Sun</th>
+                  <th scope="col" class="is-earth">Earth</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr data-reading-row="elevation">
+                  <th scope="row">Elevation</th><td id="r-sun-el"></td><td id="r-earth-el"></td>
+                </tr>
+                <tr data-reading-row="direction">
+                  <th scope="row">Direction</th><td id="r-sun-az"></td><td id="r-earth-az"></td>
+                </tr>
+                <tr data-reading-row="terrain">
+                  <th scope="row">Terrain there</th><td id="r-sun-hz"></td><td id="r-earth-hz"></td>
+                </tr>
+                <tr data-reading-row="disc">
+                  <th scope="row">Disc in view</th><td id="r-sun-fr"></td><td id="r-earth-fr"></td>
+                </tr>
+                <tr data-reading-row="clearance">
+                  <th scope="row">Terrain clearance</th><td id="r-sun-clearance"></td><td id="r-earth-clearance"></td>
+                </tr>
+                <tr data-reading-row="diameter">
+                  <th scope="row">Angular diameter</th><td id="r-sun-diameter"></td><td id="r-earth-diameter"></td>
+                </tr>
+                <tr id="empty-readings" hidden><td colspan="3">Choose a reading above.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="panel-mission" class="workspace-panel" data-panel="mission" aria-labelledby="mission-heading">
+          <header class="panel-header"><h2 id="mission-heading" class="overflow-label"><span class="overflow-text">Mission comparison</span></h2></header>
+          <div class="panel-body mission-layout">
+            <div class="panel-controls mission-controls">
+              <button type="button" id="compare-toggle" aria-pressed="false">Compare sites</button>
+              <div class="control-group" role="group" aria-label="Delay the mission">
+                <span>Delay mission</span>
+                <div class="control-row">
+                  <button type="button" data-delay="day" aria-pressed="false">+1 day</button>
+                  <button type="button" data-delay="week" aria-pressed="false">+1 week</button>
+                  <button type="button" data-delay="lunarCycle" aria-pressed="false">+1 lunar cycle</button>
+                </div>
+              </div>
+              <button type="button" id="set-landing" class="compare-only" title="Count the comparison from the time shown">Land at the time shown</button>
+              <label class="field compare-only">
+                <span>Site B</span>
+                <select id="site-b" name="site-b"></select>
+              </label>
+              <div class="control-group compare-only" role="group" aria-label="Mission length">
+                <span>Mission</span>
+                <div class="control-row">
+                  <button type="button" data-mission="7" aria-pressed="false">7 days</button>
+                  <button type="button" data-mission="14" aria-pressed="true">14 days</button>
+                  <button type="button" data-mission="cycle" aria-pressed="false">1 lunar cycle</button>
+                </div>
+              </div>
+            </div>
+            <section id="compare" class="mission-results" aria-labelledby="cmp-heading" hidden>
+              <div class="mission-results-heading">
+                <h3 id="cmp-heading">Comparison results</h3>
+                <button type="button" id="close-comparison" class="panel-close close-icon" aria-label="Close comparison"></button>
+              </div>
+              <p id="cmp-headline" class="cmp-headline"></p>
+              <div class="compare-scenarios">
+                <p id="cmp-site-a"></p>
+                <p id="cmp-site-b"></p>
+              </div>
+              <table class="cmp-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Metric</th>
+                    <th scope="col">A</th>
+                    <th scope="col">B</th>
+                    <th scope="col">B &minus; A</th>
+                  </tr>
+                </thead>
+                <tbody id="cmp-body"></tbody>
+              </table>
+              <p id="cmp-note" class="counter-note"></p>
+            </section>
+          </div>
+        </section>
+
+        <section id="panel-data" class="workspace-panel" data-panel="data" aria-labelledby="data-heading">
+          <header class="panel-header"><h2 id="data-heading" class="overflow-label"><span class="overflow-text">About the data</span></h2></header>
+          <div class="panel-body about">
+            <p>
+              Sun and Earth positions come from NASA/JPL Horizons (DE441). The terrain outline is computed from LRO LOLA
+              elevation maps at 80 m per pixel. A body counts as visible when the center of its disc clears the terrain,
+              seen from 2 m above the ground. The Moon has no atmosphere or twilight. A custom point outside the list is either
+              "geometric only" (flat level horizon, terrain not considered) or, within 15 degrees of the south pole, uses a reduced
+              240 m terrain model that is less exact than the listed sites, especially on peaks and ridges. Eclipses are not modeled.
+              <span id="about-time-zone"></span>
+              <span id="about-coverage"></span>. The stars and the shaded globe are illustrative.
+            </p>
+            <ul>
+              <li><a href="https://quickmap.lroc.asu.edu/" target="_blank" rel="noopener">LROC Quickmap</a></li>
+              <li><a href="https://trek.nasa.gov/moon/" target="_blank" rel="noopener">NASA Moon Trek</a></li>
+              <li><a href="https://ssd.jpl.nasa.gov/horizons/" target="_blank" rel="noopener">JPL Horizons</a></li>
+            </ul>
+          </div>
+        </section>
+      </div>
+      <dialog id="workspace-reset-dialog" class="workspace-reset-dialog" aria-labelledby="workspace-reset-heading" aria-describedby="workspace-reset-description">
+        <form method="dialog">
+          <h2 id="workspace-reset-heading">Restore defaults?</h2>
+          <p id="workspace-reset-description">All panels will close and return to their default positions, order, and sizes. This also resets the camera, zoom, landing site, timeline height and range, visible readings, and countdown settings. Any active comparison will close.</p>
+          <div class="workspace-reset-actions">
+            <button type="submit" value="cancel" autofocus>Cancel</button>
+            <button type="submit" value="restore" class="primary">Restore defaults</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog id="tour-welcome" class="guide-dialog" aria-labelledby="welcome-title" aria-describedby="welcome-description">
+        <h2 id="welcome-title">Welcome to Lunar Compass</h2>
+        <p id="welcome-description">Would you like a quick tour of landing sites, the sky view and mission planning?</p>
+        <div class="guide-actions">
+          <button type="button" id="welcome-skip">Skip</button>
+          <button type="button" id="welcome-start" class="primary" autofocus>Start tour</button>
+        </div>
+      </dialog>
+      <dialog id="app-help" class="guide-dialog" aria-labelledby="help-title" aria-describedby="help-description">
+        <header class="guide-heading">
+          <h2 id="help-title">Lunar Compass</h2>
+          <span id="help-version" class="guide-version"></span>
+        </header>
+        <p id="help-description">Explore the Sun and Earth above real lunar terrain. Compare south pole landing sites and dates for sunlight and direct-to-Earth visibility.</p>
+        <div class="guide-credits">
+          <p>Created by the <strong>Azimoon</strong> team for NASA Space Apps.</p>
+          <p>Project authors: Arthur Santos and Cauê Waitman</p>
+        </div>
+        <div class="guide-actions">
+          <button type="button" id="help-close" autofocus>Close</button>
+          <button type="button" id="help-start-tour" class="primary">Start tour</button>
+        </div>
+      </dialog>
+      <dialog id="quick-tour" class="quick-tour" aria-label="Lunar Compass quick tour">
+        <div id="tour-spotlight" class="tour-spotlight" aria-hidden="true"></div>
+        <div id="tour-arrow" class="tour-arrow" aria-hidden="true"></div>
+        <div id="tour-popover" class="tour-popover">
+          <div id="tour-panel" class="tour-panel">
+            <div class="tour-heading" aria-live="polite" aria-atomic="true">
+              <p id="tour-step" class="tour-step"></p>
+              <h2 id="tour-title"></h2>
+              <p class="tour-copy">
+                <span id="tour-description" class="tour-description"></span>
+                <span id="tour-typed" class="tour-typed" aria-hidden="true"></span>
+              </p>
+            </div>
+            <div class="tour-actions">
+              <button type="button" id="tour-skip" class="tour-skip">Skip</button>
+              <button type="button" id="tour-undo" disabled>Undo</button>
+              <button type="button" id="tour-next" class="primary" autofocus>Next</button>
+            </div>
+          </div>
+        </div>
+      </dialog>
+      <p id="status" class="sr-only" role="status" aria-live="polite"></p>
+    </main>
+    <noscript>
+      <style>.app-loading, #app, .skip-link { display: none; }</style>
+      Lunar Compass needs JavaScript to compute and draw the sky.
+    </noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

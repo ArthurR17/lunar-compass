@@ -1,0 +1,27 @@
+{
+  "name": "lunar-compass",
+  "private": true,
+  "version": "1.1.0",
+  "type": "module",
+  "description": "Lunar Compass — compare lunar south pole landing sites and dates (NASA Space Apps 2026)",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "data:ephemeris": "node scripts/fetch-ephemeris.mjs",
+    "data:horizon": "node scripts/build-horizon.mjs",
+    "data:validation": "node scripts/fetch-validation.mjs",
+    "report": "vite-node scripts/site-report.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7"
+  },
+  "dependencies": {
+    "@fontsource-variable/sora": "^5.3.0"
+  }
+}

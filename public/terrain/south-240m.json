@@ -1,0 +1,14 @@
+{
+  "source": "LRO LOLA LDEM_75S_120M (LRO-L-LOLA-4-GDR-V1.0), averaged in 2 x 2 blocks",
+  "projection": "south polar stereographic, longitude 0 up, 90 E right, sphere of 1737.4 km",
+  "lines": 3812,
+  "samples": 3812,
+  "scaleM": 240,
+  "lineOffset": 1905.5,
+  "sampleOffset": 1905.5,
+  "heightUnitM": 0.5,
+  "referenceRadiusM": 1737400,
+  "minLatitudeDeg": -90,
+  "maxLatitudeDeg": -75,
+  "bytes": 29062688
+}
