@@ -5,6 +5,7 @@ import './styles.css';
 import { LUNAR_CYCLE_MS, type Body, type BodyState, type Countdown, type SiteData, type SkyState } from './engine/index';
 import { loadAppData, type AppData } from './app/loadData';
 import { createWindowCache, findFeaturedMoment, nextStart } from './app/windowCache';
+import { advanceClock, frameDelta } from './app/clock';
 import { chooseLookAz, easeAngle, pixelsPerDegree, wrapDeg180 } from './app/projection';
 import { formatCountdown, formatUtc, formatUtcDate, fromInputValue, toInputValue } from './app/format';
 import { coordinateLabel } from './app/siteLabels';
@@ -625,14 +626,16 @@ function start({ engine, subSolarPoint }: AppData): void {
   }
 
   function frame(now: number): void {
-    const dt = Math.min(100, now - lastFrame);
+    const dt = frameDelta(now, lastFrame);
     const rawDt = now - lastFrame;
-    lastFrame = now;
+    lastFrame = Math.max(lastFrame, now);
+    // Whatever happened before, never ask the engine for a time outside the data.
+    state.tMs = clampTime(state.tMs);
 
     if (state.playing) {
-      state.tMs += (dt / 1000) * state.speed;
-      if (state.tMs >= endMs) {
-        state.tMs = endMs;
+      const clock = advanceClock(state.tMs, dt, state.speed, engine.coverage);
+      state.tMs = clock.tMs;
+      if (clock.ended) {
         state.playing = false;
         announce(`Reached the end of the data, ${formatUtcDate(endMs)}`);
         domDueAt = 0;
@@ -947,9 +950,13 @@ function start({ engine, subSolarPoint }: AppData): void {
   Object.assign(perf, {
     step: () => frame(performance.now()),
     pickPoint,
-    benchmark: (frames = 600) => {
+    // Draws `frames` animation frames and times each one. It yields to the browser between
+    // frames, as real animation does; drawing hundreds of frames in one go makes the canvas
+    // backend stall on its own queue and reports pauses that never happen in use.
+    benchmark: async (frames = 600) => {
       const wasPlaying = state.playing;
       const startedAt = state.tMs;
+      const realLastFrame = lastFrame;
       state.playing = true;
       let total = 0;
       let worst = 0;
@@ -959,9 +966,15 @@ function start({ engine, subSolarPoint }: AppData): void {
         const ms = performance.now() - t0;
         total += ms;
         if (i > 5) worst = Math.max(worst, ms);
+        await new Promise<void>((resolve) => {
+          const channel = new MessageChannel();
+          channel.port1.onmessage = () => resolve();
+          channel.port2.postMessage(0);
+        });
       }
       state.playing = wasPlaying;
       state.tMs = startedAt;
+      lastFrame = realLastFrame;
       invalidate();
       return { frames, avgMsPerFrame: +(total / frames).toFixed(2), worstMsPerFrame: +worst.toFixed(2) };
     },
