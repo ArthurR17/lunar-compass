@@ -8,7 +8,7 @@ import { decimal, initializeLanguage, onLanguageChange, t } from './app/i18n';
 import { createWindowCache, findFeaturedMoment, nextStart } from './app/windowCache';
 import { advanceClock, frameDelta, liveClock, REAL_TIME_SPEED } from './app/clock';
 import { CUSTOM_SITE_ID, hasTerrainCoverage, makeCustomSite, type ComputedTerrain } from './app/customSite';
-import { createTerrainClient, SupersededError } from './terrain/terrainClient';
+import { createTerrainClient, SupersededError, terrainBaseUrl } from './terrain/terrainClient';
 import {
   aimSkyViewport, compassElevationMax, dragSkyAim, easeFocusProgress, easeSkyAim, fitVerticalScale, focusDurationMs, frameSkyPair, MAX_SKY_FOV, MIN_SKY_FOV,
   moveSkyAim, parseSkyFov, stepSkyFov,
@@ -119,7 +119,7 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   // The engine only knows the sites it was built with, so it is rebuilt when the custom point changes.
   let engine = makeEngine(registry.all());
   const cache = createWindowCache({ coverage: engine.coverage, windows: (...args) => engine.windows(...args) });
-  const terrain = createTerrainClient(`${import.meta.env.BASE_URL}terrain/`);
+  const terrain = createTerrainClient(terrainBaseUrl(import.meta.env.BASE_URL, document.baseURI));
   const resolveSite = (id: string): SiteData => {
     const site = registry.resolve(id);
     if (!site) throw new Error(`Unknown site "${id}"`);

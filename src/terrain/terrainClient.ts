@@ -12,6 +12,14 @@ export interface TerrainClient {
   horizon(latDeg: number, lonDeg: number, onProgress: (p: TerrainProgress) => void): Promise<ComputedTerrain>;
 }
 
+/**
+ * Absolute address of the folder that holds the terrain files. The Worker resolves relative
+ * addresses against its own script (assets/…), not the page, so resolve against the page here.
+ */
+export function terrainBaseUrl(base: string, pageUrl: string): string {
+  return new URL(`${base}terrain/`, pageUrl).href;
+}
+
 export class SupersededError extends Error {
   constructor() {
     super('A newer point was requested');
