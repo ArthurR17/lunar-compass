@@ -526,9 +526,6 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     if (next && !state.compare) state.aimB = state.aim;
     state.compare = next;
     if (next) {
-      // Opening a comparison freezes the landing: the table must not move with the animation.
-      state.playing = false;
-      state.followNow = false;
       const built = !cache.has(next.site.id);
       cache.get(next.site.id);
       if (built) perf.cacheBuildMs[next.site.id] = Math.round(performance.now() - compareStartedAt);
@@ -1433,10 +1430,9 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     });
   }
 
-  /** The landing instant for a new comparison: the time shown, frozen (a live clock is stopped first). */
+  /** Capture the landing without changing the playback state or the clock mode. */
   function landingNow(): number {
-    if (state.followNow) state.tMs = liveClock(Date.now(), engine.coverage).tMs;
-    return state.tMs;
+    return state.playing && state.followNow ? liveClock(Date.now(), engine.coverage).tMs : state.tMs;
   }
   setLandingButton.addEventListener('click', () => {
     if (!state.compare) return;
@@ -1453,7 +1449,7 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
       return;
     }
     const rival = resolveSite(state.site.id === DEFAULT_RIVAL ? FEATURED_SITE : DEFAULT_RIVAL);
-    setCompare({ site: rival, delay: null, sameSite: false, landingMs: landingNow() });
+    setCompare({ site: rival, delay: null, sameSite: false, landingMs: state.compare?.landingMs ?? landingNow() });
     announce(t('Comparing {site} with {rival}', { site: state.site.name, rival: rival.name }));
   });
   closeComparison.addEventListener('click', () => {
