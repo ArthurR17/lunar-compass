@@ -2,7 +2,7 @@
 // edge and the inner ring covers elevations from -6 to +18 degrees, so the terrain shows as a
 // jagged ring and the Sun and Earth as dots at their compass direction.
 import type { BodyState, SiteData, SkyState } from '../engine/index';
-import { theme } from './theme';
+import { canvasFont, canvasInk, cardinalLabel, theme } from './theme';
 
 const EL_MIN = -6;
 const EL_MAX = 18;
@@ -17,7 +17,7 @@ export function drawCompass(
   hFovDeg: number,
 ): void {
   const c = size / 2;
-  const outer = c - 16;
+  const outer = Math.max(1, c - 16 * Math.max(1, theme.fontScale));
   const inner = outer * 0.3;
   const radius = (el: number) => {
     const f = (Math.min(EL_MAX, Math.max(EL_MIN, el)) - EL_MIN) / (EL_MAX - EL_MIN);
@@ -28,7 +28,7 @@ export function drawCompass(
   ctx.clearRect(0, 0, size, size);
 
   // Field of view of the main window.
-  ctx.fillStyle = 'rgba(233, 237, 245, 0.09)';
+  ctx.fillStyle = canvasInk(theme.compassFieldOpacity);
   ctx.beginPath();
   ctx.moveTo(c, c);
   ctx.arc(c, c, outer, (lookAzDeg - hFovDeg / 2 - 90) * RAD, (lookAzDeg + hFovDeg / 2 - 90) * RAD);
@@ -45,31 +45,31 @@ export function drawCompass(
     else ctx.lineTo(p.x, p.y);
   }
   ctx.closePath();
-  ctx.fillStyle = '#2a3550';
+  ctx.fillStyle = theme.compassGround;
   ctx.fill('evenodd');
 
   // Level ring (elevation 0) and outer rim.
-  ctx.strokeStyle = 'rgba(233, 237, 245, 0.28)';
+  ctx.strokeStyle = canvasInk(theme.compassLevelOpacity);
   ctx.lineWidth = 1;
   ctx.setLineDash([2, 4]);
   ctx.beginPath();
   ctx.arc(c, c, radius(0), 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
-  ctx.strokeStyle = 'rgba(233, 237, 245, 0.35)';
+  ctx.strokeStyle = canvasInk(theme.compassRimOpacity);
   ctx.beginPath();
   ctx.arc(c, c, outer, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.font = `600 11px ${theme.font}`;
+  ctx.font = canvasFont(600, 11);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = theme.text;
   ctx.fillText('N', c, c - outer - 8);
   ctx.fillStyle = theme.muted;
-  ctx.fillText('E', c + outer + 9, c);
+  ctx.fillText(cardinalLabel(2), c + outer + 9, c);
   ctx.fillText('S', c, c + outer + 9);
-  ctx.fillText('W', c - outer - 9, c);
+  ctx.fillText(cardinalLabel(6), c - outer - 9, c);
 
   const dot = (body: BodyState, color: string, r: number) => {
     const p = point(body.azDeg, radius(body.elDeg));

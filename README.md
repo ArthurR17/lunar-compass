@@ -5,13 +5,13 @@ See where the Sun and the Earth sit above the real terrain at lunar south pole l
 NASA Space Apps Challenge 2026, challenge "Lunar Landing Site Navigator". Planning documents (in Portuguese) are in `docs/`.
 
 ## What the app does
-- **Sky window.** The view from the landing site: the real terrain outline, the Sun and the Earth where they actually are, moving on their own at one day per second. Terrain hides them when it really does.
+- **Sky window.** The app opens at the first landing site and shows the terrain, Sun and Earth at the current UTC time, updating at real-time speed. Change the time or speed to explore another moment.
+- **Workspace.** The browser saves panel positions, sizes, visibility, and reading preferences across reloads and tabs on the same site.
 - **Two countdowns.** Time until sunset and until Earthset (or until they rise again).
 - **Timeline.** When the Sun is up and when the Earth is in view, for 30 days, 90 days or the whole 13 months of data. Drag it to move through time.
 - **Site picker.** A globe of the Moon that turns to the south pole, with a pin for each of the 8 sites, next to a plain list.
 - **Compare sites.** Two skies stacked, with a table of hours of sunlight, hours of Earth in view, hours of both, and the longest darkness over a mission of 7 days, 14 days or one lunar cycle.
 - **Delay mission.** One click compares the same site one day, one week or one lunar cycle later.
-- **Shareable link.** The address keeps the site, the time and the comparison, for example `?site=haworth&t=2027-03-01T12:00&vs=nobile-rim-1&dt=0&days=14` (times in UTC).
 
 Disc sizes and terrain heights are drawn larger than life by default (3×, or 2× while comparing) and the screen says so; "Show true scale" switches to 1×. Directions and rise and set times are always exact.
 

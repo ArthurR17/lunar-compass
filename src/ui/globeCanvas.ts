@@ -1,7 +1,8 @@
 // Draws the Moon as a plain shaded ball (no photograph): the sunlit side at the time shown,
 // a latitude/longitude grid, and labels. Site pins are real buttons placed over the canvas.
 import { projectGlobe, viewAxes, type GlobeView } from '../app/globe';
-import { theme } from './theme';
+import { t } from '../app/i18n';
+import { canvasFont, theme } from './theme';
 
 const RAD = Math.PI / 180;
 const LIT = [182, 188, 202];
@@ -103,23 +104,33 @@ export function drawGlobe(
   }
 
   if (detail) {
-    ctx.font = `500 10px ${theme.font}`;
-    ctx.fillStyle = 'rgba(233, 237, 245, 0.75)';
+    ctx.font = canvasFont(500, 10);
+    ctx.fillStyle = '#edf1f7';
+    ctx.strokeStyle = '#192736';
+    ctx.lineWidth = 2.5;
+    ctx.lineJoin = 'round';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
+    const label = (text: string, x: number, y: number) => {
+      const width = ctx.measureText(text).width;
+      const rim = Math.sqrt(Math.max(0, panelRadius ** 2 - (y - sizePx / 2) ** 2));
+      const left = Math.max(sizePx / 2 - rim + 4, Math.min(x, sizePx / 2 + rim - width - 4));
+      ctx.strokeText(text, left, y);
+      ctx.fillText(text, left, y);
+    };
     for (const la of [-80, -85]) {
       const p = projectGlobe(la, 180, view);
-      ctx.fillText(`${-la}° S`, p.x + 4, p.y + 8);
+      label(`${-la}° S`, p.x + 4, p.y + 8);
     }
     const pole = projectGlobe(-90, 0, view);
     ctx.beginPath();
     ctx.arc(pole.x, pole.y, 2, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillText('South pole', pole.x + 6, pole.y + 9);
+    label(t('South pole'), pole.x + 6, pole.y + 9);
   }
   ctx.restore();
 
-  ctx.strokeStyle = 'rgba(233, 237, 245, 0.3)';
+  ctx.strokeStyle = theme.globeRim;
   ctx.beginPath();
   ctx.arc(sizePx / 2, sizePx / 2, panelRadius, 0, Math.PI * 2);
   ctx.stroke();

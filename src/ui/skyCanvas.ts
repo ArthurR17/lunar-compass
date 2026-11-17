@@ -1,14 +1,51 @@
 // The "window": Sun and Earth over the real terrain silhouette of the selected site.
 import { horizonAt, type BodyState, type SiteData, type SkyState } from '../engine/index';
+import { decimal, getLanguage, t } from '../app/i18n';
 import { pixelsPerDegree, skyToScreen, wrapDeg180, type SkyViewport } from '../app/projection';
-import { CARDINALS, theme } from './theme';
+import { azimuthRulerLabel, drawSkyGuides, drawSkyPointer, RETICLE_RADIUS, type SkyGuides, type SkyPointer } from './skyGuides';
+import { canvasFont, canvasInk, theme } from './theme';
+
+export type SkyRuler = 'azimuth' | 'elevation';
+type SkyInsets = { left: number; right: number; top: number; bottom: number };
+type LabelBox = { x: number; y: number; width: number; height: number };
 
 export interface SkyFrame {
   view: SkyViewport;
   site: SiteData;
   sky: SkyState;
   /** Screen areas covered by panels, so labels and scales stay clear of them. */
-  safe: { left: number; right: number; top: number; bottom: number };
+  safe: SkyInsets;
+  caption?: LabelBox;
+  rulerHighlights: Record<SkyRuler, number>;
+  showStars: boolean;
+  showHorizonGuide: boolean;
+  showOffscreenDetails?: boolean;
+  showInViewDetails?: boolean;
+  guides?: SkyGuides;
+  pointer?: SkyPointer;
+}
+
+function overlaps(a: LabelBox, b: LabelBox): boolean {
+  return a.x + a.width + 2 > b.x && b.x + b.width + 2 > a.x
+    && a.y + a.height + 2 > b.y && b.y + b.height + 2 > a.y;
+}
+
+function rulerBounds(axis: SkyRuler, width: number, height: number, safe: SkyInsets) {
+  const room = Math.max(1, theme.fontScale);
+  const bottom = height - safe.bottom;
+  const azimuthTop = Math.max(safe.top, bottom - Math.min(40 * room, height * 0.66));
+  if (axis === 'azimuth') {
+    return { x: safe.left + 4, y: azimuthTop, width: width - safe.left - safe.right - 8, height: bottom - azimuthTop - 3 };
+  }
+  return { x: safe.left + 6, y: Math.max(0, safe.top - 7), width: Math.min(60 * room, width - safe.left - safe.right - 12), height: azimuthTop - Math.max(0, safe.top - 7) };
+}
+
+export function skyRulerAt(x: number, y: number, width: number, height: number, safe: SkyInsets): SkyRuler | null {
+  for (const axis of ['azimuth', 'elevation'] as const) {
+    const area = rulerBounds(axis, width, height, safe);
+    if (x >= area.x && x < area.x + area.width && y >= area.y && y < area.y + area.height) return axis;
+  }
+  return null;
 }
 
 // Illustrative backdrop only: a fixed random field that turns with the Sun.
@@ -23,7 +60,7 @@ const STARS = (() => {
 
 function drawStars(ctx: CanvasRenderingContext2D, frame: SkyFrame): void {
   const { view, sky } = frame;
-  ctx.fillStyle = '#cfd8ee';
+  ctx.fillStyle = theme.stars;
   for (const star of STARS) {
     const p = skyToScreen(star.az + sky.sun.azDeg, star.el, view);
     if (p.x < 0 || p.x > view.width || p.y < 0) continue;
@@ -34,7 +71,7 @@ function drawStars(ctx: CanvasRenderingContext2D, frame: SkyFrame): void {
 }
 
 function discRadiusPx(body: BodyState, view: SkyViewport): number {
-  return Math.max(1.6, body.angularRadiusDeg * pixelsPerDegree(view) * view.exaggeration);
+  return body.angularRadiusDeg * pixelsPerDegree(view) * view.exaggeration;
 }
 
 function drawSunDisc(ctx: CanvasRenderingContext2D, body: BodyState, view: SkyViewport): void {
@@ -66,7 +103,7 @@ function drawEarthDisc(ctx: CanvasRenderingContext2D, body: BodyState, view: Sky
   ctx.fillStyle = halo;
   ctx.fillRect(p.x - r * 3, p.y - r * 3, r * 6, r * 6);
   const fill = ctx.createRadialGradient(p.x - r * 0.35, p.y - r * 0.35, r * 0.1, p.x, p.y, r);
-  fill.addColorStop(0, theme.earthLight);
+  fill.addColorStop(0, theme.earthCore);
   fill.addColorStop(0.55, theme.earth);
   fill.addColorStop(1, '#1f4f9e');
   ctx.fillStyle = fill;
@@ -80,8 +117,12 @@ function terrainPath(ctx: CanvasRenderingContext2D, frame: SkyFrame): Array<{ x:
   const half = view.hFovDeg / 2 + 1;
   const points: Array<{ x: number; y: number; az: number }> = [];
   const ppd = pixelsPerDegree(view);
-  for (let offset = -half; offset <= half; offset += 0.5) {
-    const az = view.lookAzDeg + offset;
+  const step = site.horizon.azStepDeg;
+  const first = Math.floor((view.lookAzDeg - half) / step);
+  const last = Math.ceil((view.lookAzDeg + half) / step);
+  for (let i = first; i <= last; i++) {
+    const az = i * step;
+    const offset = az - view.lookAzDeg;
     const el = horizonAt(site.horizon, az);
     points.push({ x: view.width / 2 + offset * ppd, y: view.horizonY - el * ppd * view.exaggeration, az });
   }
@@ -96,7 +137,7 @@ function terrainPath(ctx: CanvasRenderingContext2D, frame: SkyFrame): Array<{ x:
 function drawTerrain(ctx: CanvasRenderingContext2D, frame: SkyFrame): void {
   const { view, sky } = frame;
   const points = terrainPath(ctx, frame);
-  const fill = ctx.createLinearGradient(0, view.horizonY - 160, 0, view.height);
+  const fill = ctx.createLinearGradient(0, Math.min(view.horizonY - 160, view.height - 1), 0, view.height);
   fill.addColorStop(0, theme.terrainTop);
   fill.addColorStop(1, theme.terrainBottom);
   ctx.fillStyle = fill;
@@ -117,7 +158,7 @@ function drawTerrain(ctx: CanvasRenderingContext2D, frame: SkyFrame): void {
       const distance = Math.abs(wrapDeg180(points[i].az - sky.sun.azDeg));
       if (distance > 28) continue;
       const strength = (1 - distance / 28) ** 2 * lit;
-      ctx.strokeStyle = `rgba(255, 190, 100, ${(strength * 0.9).toFixed(3)})`;
+      ctx.strokeStyle = `rgba(${theme.litRidge}, ${(strength * 0.9).toFixed(3)})`;
       ctx.beginPath();
       ctx.moveTo(points[i - 1].x, points[i - 1].y);
       ctx.lineTo(points[i].x, points[i].y);
@@ -126,120 +167,316 @@ function drawTerrain(ctx: CanvasRenderingContext2D, frame: SkyFrame): void {
   }
 }
 
+function rulerInk(opacity: number, progress: number): string {
+  const amount = progress * progress * (3 - 2 * progress);
+  const channels = theme.axisRgb.map((base, index) => Math.round(base + (theme.axisActiveRgb[index] - base) * amount));
+  return `rgba(${channels.join(', ')}, ${opacity + (1 - opacity) * amount})`;
+}
+
 function drawElevationRuler(ctx: CanvasRenderingContext2D, frame: SkyFrame): void {
-  const { view, safe } = frame;
+  const { view, safe, caption } = frame;
+  const majorInk = rulerInk(theme.elevationOpacity, frame.rulerHighlights.elevation);
+  const minorInk = rulerInk(0.22, frame.rulerHighlights.elevation);
   const ppd = pixelsPerDegree(view) * view.exaggeration;
+  const room = Math.max(1, theme.fontScale);
   const x = safe.left + 14;
-  const labelEvery = ppd >= 26 ? 2 : ppd >= 12 ? 5 : 10;
-  const top = Math.floor((view.horizonY - 70) / ppd);
-  ctx.font = `500 11px ${theme.font}`;
+  const interval = [0.2, 0.5, 1, 2, 5, 10, 20, 30, 45].find((step) => step * ppd >= 24 * room) ?? 90;
+  const minor = interval / 5;
+  const bottom = Math.max(-90, (view.horizonY - rulerBounds('azimuth', view.width, view.height, safe).y) / ppd);
+  const top = Math.min(90, (view.horizonY - safe.top - 6 * room) / ppd);
+  ctx.font = canvasFont(500, 11);
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  for (let el = -4; el <= top; el++) {
+  for (let tick = Math.ceil(bottom / minor); tick <= Math.floor(top / minor); tick++) {
+    const el = tick * minor;
     const y = view.horizonY - el * ppd;
-    if (y > view.height - safe.bottom - 34 || y < safe.top) continue;
-    const major = el % labelEvery === 0;
-    if (!major && ppd < 8) continue;
-    ctx.fillStyle = major ? 'rgba(233, 237, 245, 0.55)' : 'rgba(233, 237, 245, 0.22)';
-    ctx.fillRect(x, y - 0.5, major ? 10 : 5, 1);
-    if (major) ctx.fillText(`${el}°`, x + 15, y);
+    const major = tick % 5 === 0;
+    ctx.fillStyle = major ? majorInk : minorInk;
+    const width = major ? 10 : 5;
+    if (!caption || !overlaps({ x, y: y - 0.5, width, height: 1 }, caption)) ctx.fillRect(x, y - 0.5, width, 1);
+    if (major) {
+      const text = `${decimal(el, 1).replace(/[.,]0$/, '')}°`;
+      if (!caption || !overlaps({ x: x + 15, y: y - 6 * room, width: ctx.measureText(text).width, height: 12 * room }, caption)) {
+        ctx.fillText(text, x + 15, y);
+      }
+    }
   }
+  if (!frame.showHorizonGuide) return;
   // The level line: elevation 0, where the horizon would be on a perfectly smooth Moon.
-  ctx.strokeStyle = 'rgba(233, 237, 245, 0.13)';
+  ctx.strokeStyle = canvasInk(theme.horizonGuideOpacity);
   ctx.setLineDash([2, 6]);
   ctx.beginPath();
-  ctx.moveTo(x + 44, view.horizonY + 0.5);
+  ctx.moveTo(x + 44 * room, view.horizonY + 0.5);
   ctx.lineTo(view.width - safe.right - 12, view.horizonY + 0.5);
   ctx.stroke();
   ctx.setLineDash([]);
 }
 
 function drawAzimuthScale(ctx: CanvasRenderingContext2D, frame: SkyFrame): void {
-  const { view, safe } = frame;
-  const y = view.height - safe.bottom - 12;
+  const { view, safe, guides } = frame;
+  const majorInk = rulerInk(theme.azimuthOpacity, frame.rulerHighlights.azimuth);
+  const minorInk = rulerInk(0.28, frame.rulerHighlights.azimuth);
+  const room = Math.max(1, theme.fontScale);
+  const compact = view.height < 110;
+  const y = view.height - safe.bottom - (compact ? 8 : 12);
+  const tickY = y - (compact ? 14 : 22) * room;
   const half = view.hFovDeg / 2;
-  ctx.font = `600 12px ${theme.font}`;
+  ctx.font = canvasFont(600, 12);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
-  const first = Math.ceil((view.lookAzDeg - half) / 5) * 5;
-  for (let az = first; az <= view.lookAzDeg + half; az += 5) {
-    const x = view.width / 2 + (az - view.lookAzDeg) * pixelsPerDegree(view);
+  const ppd = pixelsPerDegree(view);
+  const detailed = view.hFovDeg <= 40;
+  const step = detailed ? 1 : 5;
+  const labelEvery = [2, 5, 10].find((interval) => interval * ppd >= 36 * room) ?? 15;
+  const bearingStep = guides?.intermediateCardinals ? 22.5 : 45;
+  const ticks = new Set<number>();
+  for (const interval of [step, bearingStep]) {
+    for (let az = Math.ceil((view.lookAzDeg - half) / interval) * interval; az <= view.lookAzDeg + half; az += interval) ticks.add(az);
+  }
+  const labels: { x: number; text: string; color: string; priority: number }[] = [];
+  for (const az of ticks) {
+    const x = view.width / 2 + (az - view.lookAzDeg) * ppd;
     if (x < safe.left + 8 || x > view.width - safe.right - 8) continue;
     const norm = ((az % 360) + 360) % 360;
-    if (norm % 45 === 0) {
-      ctx.fillStyle = 'rgba(233, 237, 245, 0.85)';
-      ctx.fillRect(x - 0.5, y - 22, 1, 7);
-      ctx.fillText(CARDINALS[norm / 45], x, y);
+    const bearing = azimuthRulerLabel(norm, guides);
+    const clearOfBearing = Math.abs(norm - Math.round(norm / bearingStep) * bearingStep) * ppd >= 27 * room;
+    if (bearing || (detailed && norm % labelEvery === 0 && clearOfBearing)) {
+      const color = guides?.cardinalGuides && norm % 90 === 0 ? theme.earthLabel : majorInk;
+      ctx.fillStyle = color;
+      ctx.fillRect(x - 0.5, tickY, 1, 7);
+      const priority = norm % 90 === 0 ? 3 : norm % 45 === 0 ? 2 : bearing ? 1 : 0;
+      labels.push({ x, text: bearing || `${norm}°`, color, priority });
     } else {
-      ctx.fillStyle = 'rgba(233, 237, 245, 0.28)';
-      ctx.fillRect(x - 0.5, y - 22, 1, norm % 15 === 0 ? 5 : 3);
+      ctx.fillStyle = minorInk;
+      ctx.fillRect(x - 0.5, tickY, 1, norm % 15 === 0 ? 5 : 3);
     }
+  }
+  const occupied: { left: number; right: number }[] = [];
+  labels.sort((a, b) => b.priority - a.priority);
+  for (const label of labels) {
+    const width = ctx.measureText(label.text).width;
+    const left = label.x - width / 2;
+    const right = label.x + width / 2;
+    if (left < safe.left + 2 || right > view.width - safe.right - 2) continue;
+    if (occupied.some((mark) => right + 5 > mark.left && left - 5 < mark.right)) continue;
+    ctx.fillStyle = label.color;
+    ctx.fillText(label.text, label.x, y);
+    occupied.push({ left, right });
   }
 }
 
-function drawBodyLabel(
+type Point = ReturnType<typeof skyToScreen>;
+
+function drawHiddenDisc(
   ctx: CanvasRenderingContext2D,
   frame: SkyFrame,
   name: string,
-  body: BodyState,
+  p: Point,
+  radius: number,
   color: string,
 ): void {
-  const { view, safe } = frame;
-  const offset = wrapDeg180(body.azDeg - view.lookAzDeg);
-  const half = view.hFovDeg / 2;
-  ctx.font = `600 13px ${theme.font}`;
+  const { view, sky } = frame;
+  ctx.save();
+  if (name === 'Sun') {
+    const { earth } = sky;
+    const earthPoint = skyToScreen(earth.azDeg, earth.elDeg, view);
+    const earthRadius = Math.max(discRadiusPx(earth, view), earth.visible ? 0 : 5);
+    if (Math.hypot(p.x - earthPoint.x, p.y - earthPoint.y) < radius + earthRadius + 1) {
+      // Keep the hidden Sun's guide behind the foreground Earth, too.
+      ctx.beginPath();
+      ctx.rect(0, 0, view.width, view.height);
+      ctx.moveTo(earthPoint.x + earthRadius, earthPoint.y);
+      ctx.arc(earthPoint.x, earthPoint.y, earthRadius, 0, Math.PI * 2);
+      ctx.clip('evenodd');
+    }
+  }
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = 0.55;
+  ctx.setLineDash([3, 4]);
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+function drawDirection(
+  ctx: CanvasRenderingContext2D, area: LabelBox, center: Point, target: Point, color: string, caption?: LabelBox,
+): { point: Point; box: LabelBox; size: number; labelBelow: boolean } | null {
+  const size = area.height < 24 ? 4 : area.height < 48 ? 5 : 8;
+  const inset = size + 1;
+  if (area.width < inset * 2 || area.height < inset * 2) return null;
+  const dx = target.x - center.x;
+  const dy = target.y - center.y;
+  const distance = Math.hypot(dx, dy);
+  const ux = dx / distance;
+  const uy = dy / distance;
+  const left = area.x + inset;
+  const right = area.x + area.width - inset;
+  const top = area.y + inset;
+  const bottom = area.y + area.height - inset;
+  const origin = { x: clamp(center.x, left, right), y: clamp(center.y, top, bottom) };
+  const tx = ux === 0 ? Infinity : ((ux > 0 ? right : left) - origin.x) / ux;
+  const ty = uy === 0 ? Infinity : ((uy > 0 ? bottom : top) - origin.y) / uy;
+  const t = Math.min(tx, ty);
+  const point = { x: origin.x + ux * t, y: origin.y + uy * t };
+  const box = { x: point.x - size, y: point.y - size, width: size * 2, height: size * 2 };
+  if (caption && overlaps(box, caption)) {
+    // Only shorten the ray where its tip would cover the comparison caption.
+    const below = Math.max(area.y, caption.y + caption.height + 2);
+    const beside = Math.max(area.x, caption.x + caption.width + 2);
+    return drawDirection(ctx, { ...area, y: below, height: area.y + area.height - below }, center, target, color)
+      ?? drawDirection(ctx, { ...area, x: beside, width: area.x + area.width - beside }, center, target, color);
+  }
+  const base = { x: point.x - ux * size * 0.65, y: point.y - uy * size * 0.65 };
+  const wing = size * 0.68;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(point.x + ux * size, point.y + uy * size);
+  ctx.lineTo(base.x - uy * wing, base.y + ux * wing);
+  ctx.lineTo(base.x + uy * wing, base.y - ux * wing);
+  ctx.closePath();
+  ctx.fill();
+  return {
+    point,
+    box,
+    size,
+    labelBelow: -uy >= Math.abs(ux),
+  };
+}
+
+function placeLabel(
+  area: LabelBox, point: Point, width: number, height: number, gap: number, belowFirst: boolean, blocked: LabelBox[],
+): LabelBox | undefined {
+  if (width > area.width || height > area.height) return;
+  const below = { x: point.x - width / 2, y: point.y + gap };
+  const above = { x: below.x, y: point.y - gap - height };
+  const left = { x: point.x - gap - width, y: point.y - height / 2 };
+  const right = { x: point.x + gap, y: left.y };
+  const leftFirst = point.x > area.x + area.width / 2;
+  const side = leftFirst ? [left, right] : [right, left];
+  const candidates = belowFirst ? [below, ...side, above] : [...side, above, below];
+  for (const candidate of candidates) {
+    const x = clamp(candidate.x, area.x, area.x + area.width - width);
+    const y = clamp(candidate.y, area.y, area.y + area.height - height);
+    const box = { x, y, width, height };
+    if (blocked.every((other) => !overlaps(box, other))) return box;
+  }
+}
+
+function drawBodyLabels(ctx: CanvasRenderingContext2D, frame: SkyFrame): void {
+  const { view, safe, sky, caption } = frame;
+  const room = Math.max(1, theme.fontScale);
+  // The zoom controls float above the scene. Keep the left and lower rulers clear.
+  const area = {
+    x: safe.left + 67 * room,
+    y: safe.top + 2,
+    width: view.width - safe.left - safe.right - 67 * room - 7,
+    height: view.height - safe.top - safe.bottom - (view.height < 110 ? 24 : 38) * room,
+  };
+  const center = { x: view.width / 2, y: view.height / 2 };
+  const ppd = pixelsPerDegree(view);
+  const compact = area.height < 55 || area.width < 190;
+  const tight = area.height < 36;
+  const lineHeight = (tight ? 10 : compact ? 12 : 16) * room;
+  const titleFont = canvasFont(600, tight ? 10 : compact ? 11 : 13);
+  const detailFont = canvasFont(400, tight ? 9 : compact ? 10 : 11);
+  const bodies = [
+    { name: 'Sun', body: sky.sun, color: theme.sunLabel },
+    { name: 'Earth', body: sky.earth, color: theme.earthLabel },
+  ].map((entry) => {
+    const { body, name, color } = entry;
+    const p = skyToScreen(body.azDeg, body.elDeg, view);
+    const radius = Math.max(discRadiusPx(body, view), 5);
+    const outside = p.x < safe.left || p.x >= view.width - safe.right || p.y < 0 || p.y >= view.height - safe.bottom;
+    if (!outside && !body.visible) drawHiddenDisc(ctx, frame, name, p, radius, color);
+    return { ...entry, p, radius, outside, marker: outside ? drawDirection(ctx, area, center, p, color, caption) : null };
+  });
+  const reserved = bodies.flatMap(({ marker }) => marker ? [marker.box] : []);
+  if (caption) reserved.push(caption);
+  if (frame.guides?.cameraReticle) {
+    const radius = RETICLE_RADIUS + 2;
+    reserved.push({ x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2 });
+  }
+  const occupied = [...reserved];
+
+  ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-
-  const leftEdge = safe.left + 60;
-  const rightEdge = view.width - safe.right - 16;
-  const p = skyToScreen(body.azDeg, body.elDeg, view);
-  if (Math.abs(offset) > half || p.x < safe.left || p.x > view.width - safe.right) {
-    // Outside the window: point toward it from the nearest edge.
-    const toRight = offset > 0;
-    const y = Math.max(safe.top + 14, view.horizonY - 90) - (name === 'Earth' ? 0 : -24);
-    ctx.fillStyle = body.visible ? color : theme.hidden;
-    ctx.textAlign = toRight ? 'right' : 'left';
-    const text = `${name}, ${Math.round(Math.abs(offset))}° to the ${toRight ? 'right' : 'left'}`;
-    ctx.fillText(toRight ? `${text}  ▶` : `◀  ${text}`, toRight ? rightEdge : leftEdge, y);
-    return;
+  bodies.sort((a, b) => Number(a.outside) - Number(b.outside));
+  for (const { body, name: bodyName, color, p, radius, outside, marker } of bodies) {
+    if (outside && !marker) continue;
+    const name = t(bodyName);
+    const point = marker?.point ?? p;
+    const gap = (marker?.size ?? radius) + 5;
+    const layouts: string[][] = [];
+    if (marker && frame.showOffscreenDetails) {
+      const az = (p.x - center.x) / ppd;
+      const el = (center.y - p.y) / (ppd * view.exaggeration);
+      const azText = decimal(Math.abs(az), 1);
+      const angles = [
+        Math.abs(az) >= 0.05 ? t(az < 0 ? '{angle}° left' : '{angle}° right', { angle: azText }) : '',
+        Math.abs(el) >= 0.05 ? t(el < 0 ? '{angle}° below' : '{angle}° above', { angle: decimal(Math.abs(el), 1) }) : '',
+      ].filter(Boolean);
+      if (angles.length) layouts.push([name, angles.join(' · ')]);
+      if (angles.length === 2) layouts.push([`${name} · ${angles[1]}`, angles[0]], [name, ...angles]);
+      if (angles.length) layouts.push([`${name} · ${angles.join(' · ')}`]);
+      if (angles.length === 2 && tight) {
+        const direction = getLanguage() === 'pt-BR' ? (az < 0 ? 'E' : 'D') : az < 0 ? 'L' : 'R';
+        layouts.push([`${name} · ${azText}° ${direction} ${angles[1]}`], [`${name} · ${angles[1]}`]);
+      }
+    } else if (!outside && frame.showInViewDetails !== false) {
+      const detail = body.visible ? t('{angle}° above terrain', { angle: decimal(body.marginDeg, 1) }) : t('behind terrain');
+      layouts.push([name, detail]);
+    }
+    layouts.push([name]);
+    let placement: { box: LabelBox; lines: string[] } | undefined;
+    for (const lines of layouts) {
+      const width = Math.ceil(Math.max(...lines.map((line, index) => {
+        ctx.font = index ? detailFont : titleFont;
+        return ctx.measureText(line).width;
+      }))) + 2;
+      const height = lines.length * lineHeight;
+      const below = marker?.labelBelow ?? false;
+      const box = placeLabel(area, point, width, height, gap, below, occupied);
+      if (box) {
+        placement = { box, lines };
+        break;
+      }
+      if (marker && !placement) {
+        // If space runs out, only the two directional labels may share space.
+        const fallback = placeLabel(area, point, width, height, gap, below, reserved);
+        if (fallback) placement = { box: fallback, lines };
+      }
+    }
+    if (!placement) continue;
+    const { box, lines } = placement;
+    for (const [index, line] of lines.entries()) {
+      ctx.font = index ? detailFont : titleFont;
+      ctx.fillStyle = index ? theme.muted : color;
+      ctx.fillText(line, box.x + box.width / 2, box.y + (index + 0.5) * lineHeight);
+    }
+    occupied.push(box);
+    if (!marker) reserved.push(box);
   }
-
-  const r = discRadiusPx(body, view);
-  if (!body.visible) {
-    // Behind terrain: show where it is with a dashed outline drawn over the ground.
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.55;
-    ctx.setLineDash([3, 4]);
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, Math.max(r, 5), 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.globalAlpha = 1;
-  }
-  const labelX = p.x + Math.max(r, 5) + 10;
-  const flip = labelX + 120 > view.width - safe.right;
-  ctx.textAlign = flip ? 'right' : 'left';
-  const x = flip ? p.x - Math.max(r, 5) - 10 : labelX;
-  const y = Math.min(p.y - 2, view.height - safe.bottom - 52);
-  ctx.fillStyle = body.visible ? color : theme.muted;
-  ctx.fillText(name, x, y - 8);
-  ctx.font = `400 12px ${theme.font}`;
-  ctx.fillStyle = theme.muted;
-  ctx.fillText(body.visible ? `${body.marginDeg.toFixed(1)}° above terrain` : 'behind terrain', x, y + 9);
 }
 
 export function drawSky(ctx: CanvasRenderingContext2D, frame: SkyFrame): void {
   const { view, sky } = frame;
   ctx.fillStyle = theme.sky;
   ctx.fillRect(0, 0, view.width, view.height);
-  drawStars(ctx, frame);
-  // Bodies first, terrain on top: whatever the ground covers is really hidden.
-  drawEarthDisc(ctx, sky.earth, view);
+  if (frame.showStars) drawStars(ctx, frame);
+  // Paint from farthest to nearest: Sun, Earth, then the foreground terrain.
   drawSunDisc(ctx, sky.sun, view);
+  drawEarthDisc(ctx, sky.earth, view);
   drawTerrain(ctx, frame);
+  const { guides } = frame;
+  if (frame.pointer) drawSkyPointer(ctx, view, frame.pointer);
+  if (guides && (guides.angularGrid || guides.cardinalGuides || guides.cameraReticle)) {
+    drawSkyGuides(ctx, frame, guides);
+  }
   drawElevationRuler(ctx, frame);
   drawAzimuthScale(ctx, frame);
-  drawBodyLabel(ctx, frame, 'Earth', sky.earth, theme.earthLight);
-  drawBodyLabel(ctx, frame, 'Sun', sky.sun, theme.sun);
+  drawBodyLabels(ctx, frame);
 }

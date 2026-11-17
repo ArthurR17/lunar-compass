@@ -1,10 +1,11 @@
-// Scenarios: "land at this site at this instant". Comparison, delay and links are built on them.
+// Scenarios: "land at this site at this instant". Comparison and delay are built on them.
 // A scenario carries the whole site (not just an id), so a custom point can be used later
 // exactly like a catalog site.
 import type { SiteData, TimeWindow } from '../engine/index';
 import { LUNAR_CYCLE_MS } from '../engine/index';
 import type { SiteWindows } from './windowCache';
-import { fromInputValue, toInputValue } from './format';
+import { t } from './i18n';
+import { UTC } from './timeZone';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -95,8 +96,8 @@ function longestGap(ws: TimeWindow[], startMs: number, endMs: number): number {
  * the cached visibility windows, so it is cheap enough to refresh while the time is scrubbed.
  * Gives the same hours as engine.summarize.
  */
-export function summarizeFromWindows(windows: SiteWindows, startMs: number, days: number, dataEndMs: number): ScenarioSummary {
-  const requestedEnd = startMs + days * DAY;
+export function summarizeFromWindows(windows: SiteWindows, startMs: number, days: number, dataEndMs: number, zone = UTC): ScenarioSummary {
+  const requestedEnd = Number.isInteger(days) ? zone.addDays(startMs, days) : startMs + days * DAY;
   const endMs = Math.max(startMs, Math.min(requestedEnd, dataEndMs));
   const sun = clip(windows.sun, startMs, endMs);
   const earth = clip(windows.earth, startMs, endMs);
@@ -129,7 +130,7 @@ export function diffRows(a: ScenarioSummary, b: ScenarioSummary): DiffRow[] {
   const row = (key: DiffRow['key'], label: string, va: number, vb: number, moreIsBetter: boolean): DiffRow => {
     const delta = vb - va;
     const better = Math.abs(delta) < TIE_HOURS ? 'tie' : delta > 0 === moreIsBetter ? 'b' : 'a';
-    return { key, label, a: va, b: vb, delta, better };
+    return { key, label: t(label), a: va, b: vb, delta, better };
   };
   return [
     row('sun', 'Sunlight', a.sunHours, b.sunHours, true),
@@ -140,20 +141,20 @@ export function diffRows(a: ScenarioSummary, b: ScenarioSummary): DiffRow[] {
 }
 
 const MISSION_PHRASE: Record<MissionLength, string> = {
-  '7': 'the 7 days',
-  '14': 'the 14 days',
-  cycle: 'the lunar cycle',
+  '7': 'in the 7 days after landing',
+  '14': 'in the 14 days after landing',
+  cycle: 'in the lunar cycle after landing',
 };
 
 /** One plain sentence that sums up the comparison. */
 export function headline(rows: DiffRow[], mission: MissionLength): string {
-  const when = `in ${MISSION_PHRASE[mission]} after landing`;
+  const when = t(MISSION_PHRASE[mission]);
   const sun = rows.find((r) => r.key === 'sun')!;
   const earth = rows.find((r) => r.key === 'earth')!;
-  const hours = (r: DiffRow) => `${Math.round(Math.abs(r.delta))} h ${r.delta < 0 ? 'less' : 'more'}`;
-  if (sun.better !== 'tie') return `B gets ${hours(sun)} sunlight than A ${when}.`;
-  if (earth.better !== 'tie') return `Same sunlight, but B sees the Earth for ${hours(earth)} than A ${when}.`;
-  return `A and B get the same sunlight and Earth time ${when}.`;
+  const hours = (r: DiffRow) => t(r.delta < 0 ? '{hours} h less' : '{hours} h more', { hours: Math.round(Math.abs(r.delta)) });
+  if (sun.better !== 'tie') return t('B gets {hours} sunlight than A {when}.', { hours: hours(sun), when });
+  if (earth.better !== 'tie') return t('Same sunlight, but B sees the Earth for {hours} than A {when}.', { hours: hours(earth), when });
+  return t('A and B get the same sunlight and Earth time {when}.', { when });
 }
 
 // ---------- delay ----------
@@ -161,41 +162,12 @@ export function headline(rows: DiffRow[], mission: MissionLength): string {
 export type Delay = 'day' | 'week' | 'lunarCycle';
 export const DELAY_MS: Record<Delay, number> = { day: DAY, week: 7 * DAY, lunarCycle: LUNAR_CYCLE_MS };
 
+export function delayOffset(startMs: number, delay: Delay, zone = UTC): number {
+  return delay === 'lunarCycle' ? DELAY_MS.lunarCycle : zone.addDays(startMs, DELAY_MS[delay] / DAY) - startMs;
+}
+
 /** The landing instant after a slip, held at the end of the data if it would go past it. */
-export function delayedStart(startMs: number, delay: Delay, dataEndMs: number): { startMs: number; pastEnd: boolean } {
-  const wanted = startMs + DELAY_MS[delay];
+export function delayedStart(startMs: number, delay: Delay, dataEndMs: number, zone = UTC): { startMs: number; pastEnd: boolean } {
+  const wanted = startMs + delayOffset(startMs, delay, zone);
   return { startMs: Math.min(wanted, dataEndMs), pastEnd: wanted > dataEndMs };
-}
-
-// ---------- links ----------
-
-export interface LinkState {
-  site: SiteData | undefined;
-  tMs: number | null;
-  /** Second scenario: another site and/or the same mission shifted in time. */
-  compare: { site: SiteData; offsetMs: number } | null;
-  mission: MissionLength;
-}
-
-export function encodeLink(state: { site: SiteData; tMs: number; compare: LinkState['compare']; mission: MissionLength }): string {
-  const query = new URLSearchParams({ site: state.site.id, t: toInputValue(state.tMs) });
-  if (state.compare) {
-    query.set('vs', state.compare.site.id);
-    query.set('dt', String(Math.round(state.compare.offsetMs / 60_000)));
-    query.set('days', state.mission);
-  }
-  return query.toString();
-}
-
-export function decodeLink(search: string, registry: SiteRegistry): LinkState {
-  const query = new URLSearchParams(search);
-  const days = query.get('days');
-  const vs = registry.resolve(query.get('vs') ?? '');
-  const offsetMinutes = Number(query.get('dt') ?? '0');
-  return {
-    site: registry.resolve(query.get('site') ?? ''),
-    tMs: fromInputValue(query.get('t') ?? ''),
-    compare: vs ? { site: vs, offsetMs: Number.isFinite(offsetMinutes) ? offsetMinutes * 60_000 : 0 } : null,
-    mission: days === '7' || days === 'cycle' ? days : '14',
-  };
 }

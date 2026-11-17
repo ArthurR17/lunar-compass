@@ -3,18 +3,21 @@
 import '@fontsource-variable/sora';
 import './styles.css';
 import { LUNAR_CYCLE_MS, type Body, type BodyState, type Countdown, type SiteData, type SkyState } from './engine/index';
-import { loadAppData, type AppData } from './app/loadData';
+import { downloadedAppData, loadAppData, type AppData } from './app/loadData';
+import { decimal, initializeLanguage, onLanguageChange, t } from './app/i18n';
 import { createWindowCache, findFeaturedMoment, nextStart } from './app/windowCache';
-import { advanceClock, frameDelta } from './app/clock';
-import { chooseLookAz, easeAngle, pixelsPerDegree, wrapDeg180 } from './app/projection';
-import { formatCountdown, formatUtc, formatUtcDate, fromInputValue, toInputValue } from './app/format';
+import { advanceClock, frameDelta, liveClock, REAL_TIME_SPEED } from './app/clock';
+import {
+  aimSkyViewport, dragSkyAim, easeFocusProgress, easeSkyAim, focusDurationMs, frameSkyPair, MAX_SKY_FOV, MIN_SKY_FOV, moveSkyAim, parseSkyFov, stepSkyFov,
+  type FocusMode, type SkyAim, type SkyFraming, type SkyViewport,
+} from './app/projection';
+import { formatCountdown, formatDate, formatDateTime, fromInputValue, timeZoneName, toInputValue } from './app/format';
+import { createTimeZone, UTC } from './app/timeZone';
 import { coordinateLabel } from './app/siteLabels';
 import {
   createSiteRegistry,
-  decodeLink,
-  DELAY_MS,
+  delayOffset,
   diffRows,
-  encodeLink,
   headline,
   missionDays,
   summarizeFromWindows,
@@ -22,34 +25,58 @@ import {
   type MissionLength,
 } from './app/scenarios';
 import { globeViewAt, nearestSite, projectGlobe, unprojectGlobe } from './app/globe';
-import { drawSky } from './ui/skyCanvas';
+import { drawSky, skyRulerAt, type SkyFrame, type SkyRuler } from './ui/skyCanvas';
+import { skyGuideReadout, skyPointerReading, type SkyPointer } from './ui/skyGuides';
 import { drawCompass } from './ui/compassCanvas';
 import { drawGlobe } from './ui/globeCanvas';
-import { drawTimelineBase, drawTimelineMarker, timelineHeight, xToTime, type TimelineLane, type TimelineRange } from './ui/timelineCanvas';
-import { cardinal, theme } from './ui/theme';
+import { drawTimelineBase, drawTimelineMarker, xToTime, type TimelineLane, type TimelineRange } from './ui/timelineCanvas';
+import { canvasInk, cardinal, cardinalLabel, theme } from './ui/theme';
+import { mountWorkspace } from './ui/workspace';
+import { mountSettings, restoreAppearance } from './ui/settings';
+import { mountSelectPickers } from './ui/selectPicker';
+import { mountTour } from './ui/tour';
+import { mountOverflowLabels } from './ui/overflowLabels';
+import { mountReport } from './ui/report';
+import { mountWorkbenchDialogs } from './ui/workbenchDialogs';
+import type { ReportSnapshot } from './app/report';
 
-const DEFAULT_SITE = 'im2-mons-mouton';
-/** Opened as scenario B by "Compare sites" (about 25 km from the default site). */
+const FEATURED_SITE = 'im2-mons-mouton';
 const DEFAULT_RIVAL = 'nobile-rim-1';
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-/** The featured opening starts this long before the sunrise, so the Sun is seen coming out. */
+/** The featured demonstration starts this long before sunrise. */
 const FEATURED_LEAD_MS = 12 * HOUR;
 const EXAGGERATION = 3;
+const DEFAULT_SKY_AIM: SkyAim = { azDeg: 0, elDeg: 3 };
+const TYPED_ZOOM_MS = 220;
+const RULER_HIGHLIGHT_MS = 120;
+const SKY_INSETS: SkyFrame['safe'] = { left: 0, right: 0, top: 0, bottom: 0 };
 /** Two stacked skies are half as tall, so the enlargement is capped while comparing. */
 const COMPARE_EXAGGERATION = 2;
-const COMPASS_SIZE = 148;
-const GLOBE_SIZE = 276;
 const GLOBE_OPEN_MS = 1600;
 /** A click on the globe selects a site when it lands within this many degrees of it. */
 const PICK_TOLERANCE_DEG = 0.6;
 
-type LookMode = 'auto' | 'sun' | 'earth' | 'manual';
-type RangeChoice = '30' | '90' | 'all';
+const TIMELINE_RANGES = [
+  ['1', '1 day'],
+  ['7', '7 days'],
+  ['15', '15 days'],
+  ['30', '30 days'],
+  ['90', '90 days'],
+  ['all', 'All 13 months'],
+] as const;
+type RangeChoice = (typeof TIMELINE_RANGES)[number][0];
+interface FocusState {
+  mode: FocusMode;
+  autoFov?: number;
+  transition?: { startedAt: number; duration: number; fromA: SkyAim; fromB: SkyAim; fromFov: number };
+}
+
+type RulerHit = { axis: SkyRuler; band: 'a' | 'b' };
+
 interface CompareState {
   site: SiteData;
-  /** Scenario B lands this long after scenario A. */
-  offsetMs: number;
+  delay: Delay | null;
   /** True for "delay mission": B is always the same site as A. */
   sameSite: boolean;
 }
@@ -74,14 +101,13 @@ function fitCanvas(canvas: HTMLCanvasElement, width: number, height: number): Ca
   return ctx;
 }
 
-const wrap360 = (deg: number) => ((deg % 360) + 360) % 360;
 const hoursText = (h: number) => `${Math.round(h)} h`;
 const deltaText = (h: number) => {
   const r = Math.round(h);
   return r === 0 ? '0 h' : `${r > 0 ? '+' : '−'}${Math.abs(r)} h`;
 };
 
-function start({ engine, subSolarPoint }: AppData): void {
+function start({ engine, subSolarPoint }: AppData): () => void {
   const cache = createWindowCache(engine);
   // The one place sites are looked up. A custom point added to the registry later behaves like any other site.
   const registry = createSiteRegistry(engine.sites);
@@ -93,50 +119,28 @@ function start({ engine, subSolarPoint }: AppData): void {
   const { startMs, endMs } = engine.coverage;
   const clampTime = (t: number) => Math.min(endMs, Math.max(startMs, t));
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const overlayLayout = window.matchMedia('(min-width: 1021px)');
 
-  const featuredSunrise = findFeaturedMoment(cache.get(DEFAULT_SITE), startMs);
+  const featuredSunrise = findFeaturedMoment(cache.get(FEATURED_SITE), startMs);
   const featuredStart = featuredSunrise === null ? startMs : clampTime(featuredSunrise - FEATURED_LEAD_MS);
+  const current = liveClock(Date.now(), engine.coverage);
+  const defaultSite = registry.all()[0];
+  let liveAvailable = current.available;
 
   const state = {
-    site: resolveSite(DEFAULT_SITE),
-    // With reduced motion nothing plays by itself, so open after the sunrise with both bodies up.
-    tMs: reducedMotion && featuredSunrise !== null ? clampTime(featuredSunrise + 6 * HOUR) : featuredStart,
-    playing: !reducedMotion,
-    speed: DAY, // simulated milliseconds per real second
-    lookMode: 'auto' as LookMode,
-    lookAz: 0,
-    lookAzB: 0,
+    site: defaultSite,
+    tMs: current.tMs,
+    playing: true,
+    followNow: true,
+    speed: REAL_TIME_SPEED, // simulated milliseconds per real second
+    focus: null as FocusState | null,
+    aim: DEFAULT_SKY_AIM,
+    aimB: DEFAULT_SKY_AIM,
     exaggeration: EXAGGERATION,
     range: '30' as RangeChoice,
     rangeStartMs: startMs,
-    featured: featuredSunrise !== null,
+    featured: false,
     compare: null as CompareState | null,
     mission: '14' as MissionLength,
-  };
-
-  // A link can carry a scenario or a comparison, e.g. ?site=haworth&t=2027-03-01T12:00&vs=nobile-rim-1&dt=0&days=14
-  const link = decodeLink(location.search, registry);
-  if (link.site) {
-    state.site = link.site;
-    state.featured = false;
-  }
-  if (link.tMs !== null) {
-    state.tMs = clampTime(link.tMs);
-    state.playing = false;
-    state.featured = false;
-  }
-  if (link.compare) {
-    state.compare = { ...link.compare, sameSite: link.compare.site.id === state.site.id && link.compare.offsetMs !== 0 };
-    state.mission = link.mission;
-    state.featured = false;
-  }
-  let urlTimer = 0;
-  const syncUrl = () => {
-    window.clearTimeout(urlTimer);
-    urlTimer = window.setTimeout(() => {
-      history.replaceState(null, '', `?${encodeLink({ site: state.site, tMs: state.tMs, compare: state.compare, mission: state.mission })}`);
-    }, 300);
   };
 
   // Numbers the stage reports ask for; read them from the browser console.
@@ -156,16 +160,23 @@ function start({ engine, subSolarPoint }: AppData): void {
 
   // ----- elements -----
   const app = el<HTMLElement>('app');
+  mountSelectPickers(app);
   const skyCanvas = el<HTMLCanvasElement>('sky');
+  const skyStage = skyCanvas.parentElement!;
+  const skyTechnical = el('sky-technical');
+  const skyTechnicalText = { a: el('sky-technical-a'), b: el('sky-technical-b') };
+  const skyTechnicalScale = el('sky-technical-scale');
+  const skyCursor = el('sky-cursor');
+  const cursorFields = {
+    band: el('sky-cursor-band'), az: el('sky-cursor-az'), el: el('sky-cursor-el'),
+    horizon: el('sky-cursor-horizon'), margin: el('sky-cursor-margin'),
+  };
   const compassCanvas = el<HTMLCanvasElement>('compass');
   const timelineCanvas = el<HTMLCanvasElement>('timeline');
   const globeCanvas = el<HTMLCanvasElement>('globe');
   const globePins = el<HTMLElement>('globe-pins');
   const globeNote = el<HTMLElement>('globe-note');
-  const dock = el<HTMLElement>('dock');
-  const rail = document.querySelector<HTMLElement>('.rail')!;
-  const brand = document.querySelector<HTMLElement>('.brand')!;
-  const sitesDetails = el<HTMLDetailsElement>('sites-details');
+  const globeNoteSizing = el('globe-note-sizing');
   const siteList = el<HTMLElement>('site-list');
   const playButton = el<HTMLButtonElement>('play');
   const speedSelect = el<HTMLSelectElement>('speed');
@@ -174,19 +185,40 @@ function start({ engine, subSolarPoint }: AppData): void {
   const nowButton = el<HTMLButtonElement>('go-now');
   const featuredButton = el<HTMLButtonElement>('go-featured');
   const scaleToggle = el<HTMLButtonElement>('scale-toggle');
+  const zoomButtons = app.querySelectorAll<HTMLButtonElement>('[data-sky-zoom]');
+  const fovEditors = [...app.querySelectorAll<HTMLElement>('.sky-fov')].map((editor) => ({
+    trigger: editor.querySelector<HTMLButtonElement>('.sky-fov-trigger')!,
+    input: editor.querySelector<HTMLInputElement>('input')!,
+  }));
+  const rangeSelects = [el<HTMLSelectElement>('timeline-range'), el<HTMLSelectElement>('settings-range')];
+  for (const select of rangeSelects) {
+    select.replaceChildren(...TIMELINE_RANGES.map(([value, label]) => new Option(t(label), value, false, value === state.range)));
+  }
+  onLanguageChange(() => {
+    for (const select of rangeSelects) {
+      for (const [index, [, label]] of TIMELINE_RANGES.entries()) select.options[index].text = t(label);
+    }
+  });
+  const focusButtons = app.querySelectorAll<HTMLButtonElement>('[data-focus]');
   const compareToggle = el<HTMLButtonElement>('compare-toggle');
   const comparePanel = el<HTMLElement>('compare');
+  const closeComparison = el<HTMLButtonElement>('close-comparison');
+  const viewTool = app.querySelector<HTMLButtonElement>('[data-panel-toggle="view"]')!;
   const compareBody = el<HTMLElement>('cmp-body');
   const siteBSelect = el<HTMLSelectElement>('site-b');
   const bandA = el<HTMLElement>('band-a');
   const bandB = el<HTMLElement>('band-b');
+  const bandLines = [bandA, bandB].map((band) => [...band.querySelectorAll<HTMLElement>('.overflow-text')]);
   const status = el<HTMLElement>('status');
   const text = {
     siteTitle: el('site-title'),
     siteKind: el('site-kind'),
+    siteProvenance: el('site-provenance'),
     featured: el('featured'),
     clock: el('clock'),
+    clockMode: el('clock-mode'),
     scale: el('scale-text'),
+    readings: el('readings-heading').querySelector<HTMLElement>('.overflow-text')!,
     sunLabel: el('c-sun-label'),
     sunValue: el('c-sun-value'),
     sunNote: el('c-sun-note'),
@@ -195,37 +227,96 @@ function start({ engine, subSolarPoint }: AppData): void {
     earthNote: el('c-earth-note'),
     cmpHeadline: el('cmp-headline'),
     cmpNote: el('cmp-note'),
+    cmpSiteA: el('cmp-site-a'),
+    cmpSiteB: el('cmp-site-b'),
   };
   const baseTimeline = document.createElement('canvas');
 
   let dirty = true;
-  let snapLook = true;
   let domDueAt = 0;
   let timelineKey = '';
-  let timelineLanes = 0;
   let switchStartedAt = 0;
   let compareStartedAt = 0;
   let skySize = { width: 0, height: 0 };
+  const skyCaptions: Record<RulerHit['band'], SkyFrame['caption']> = { a: undefined, b: undefined };
   let timelineSize = { width: 0, height: 0 };
-  let dockHeight = 0;
-  let skyTop = 0;
-  let globeProgress = 1;
+  let globeSize = 0;
+  let compassSize = 0;
+  let globeProgress = reducedMotion ? 1 : 0;
   let globeDueAt = 0;
   let pickedNote = '';
+  let fovDraft: HTMLInputElement | null = null;
+  let zoomTransition: { from: number; to: number; startedAt: number } | null = null;
+  let hoveredRuler: RulerHit | null = null;
+  let wheelRuler: RulerHit | null = null;
+  let skyPointer: SkyPointer | undefined;
+  let skyDrag: { pointerId: number; x: number; y: number; ruler: RulerHit | null } | null = null;
+  const rulerHighlights = {
+    a: { azimuth: 0, elevation: 0 },
+    b: { azimuth: 0, elevation: 0 },
+  };
   const invalidate = () => {
     dirty = true;
     domDueAt = 0;
     globeDueAt = 0;
   };
+  let zone = UTC;
+  const settings = mountSettings(app, () => {
+    if (settings.display.timeZone !== zone.id) {
+      zone = createTimeZone(settings.display.timeZone);
+      updateTimeZoneLabels();
+      whenInput.value = toInputValue(state.tMs, true, zone);
+      timelineKey = '';
+    }
+    invalidate();
+  });
+  const report = mountReport(app, captureReport);
+  const dialogs = mountWorkbenchDialogs(app, {
+    'app-settings': settings.prepareOpening,
+    'app-report': report.prepareOpening,
+  }, () => workspace.refreshDialogs());
+  zone = createTimeZone(settings.display.timeZone);
+  const dateText = (tMs: number) => formatDate(tMs, zone);
+  const dateTimeText = (tMs: number, seconds = false) => formatDateTime(tMs, seconds, zone);
   const announce = (message: string) => {
     status.textContent = message;
   };
-  const closePicker = () => {
-    sitesDetails.open = false;
-  };
+  let pickerWasOpen = false;
+  const workspace = mountWorkspace(app, () => {
+    const pickerOpen = workspace.isOpen('sites');
+    if (pickerOpen && !pickerWasOpen) {
+      globeProgress = reducedMotion ? 1 : 0;
+      pickedNote = '';
+      for (const pin of pins.values()) pin.hidden = true;
+    }
+    pickerWasOpen = pickerOpen;
+    invalidate();
+  }, dialogs);
+  pickerWasOpen = workspace.isOpen('sites');
+  mountOverflowLabels(app);
 
   // ----- site list, globe pins, site B menu -----
   const pins = new Map<string, HTMLButtonElement>();
+  function coordinates(lat: number, lon: number): string {
+    return `${decimal(Math.abs(lat), 2)}° ${lat < 0 ? 'S' : 'N'}, ${decimal(lon, 2)}° ${cardinalLabel(2)}`;
+  }
+  const describeSite = (site: SiteData) => `${coordinates(site.latDeg, site.lonDeg)}. ${coordinateLabel(site)}`;
+  const pinNote = (site: SiteData) => `${site.name}: ${describeSite(site)}.`;
+  const defaultGlobeNote = () => t('Lit side at the time shown, without terrain shadows. The side facing the Earth is up. Amber is the selected site.');
+  const emptyPointNote = (lat: number, lon: number) => t('{coordinates}: no listed site at this point.', { coordinates: coordinates(lat, lon) });
+
+  function sizeGlobeLegend(): void {
+    // Each candidate wraps at the actual dock width and shares the visible note's grid cell.
+    const notes = [defaultGlobeNote(), emptyPointNote(-90, 360), emptyPointNote(90, 360), ...registry.all().map(pinNote)];
+    globeNoteSizing.replaceChildren(...notes.map((note) => {
+      const measurer = document.createElement('p');
+      measurer.className = 'globe-note';
+      measurer.textContent = note;
+      return measurer;
+    }));
+  }
+  sizeGlobeLegend();
+
   for (const site of registry.all()) {
     const label = document.createElement('label');
     label.className = 'site-option';
@@ -235,29 +326,29 @@ function start({ engine, subSolarPoint }: AppData): void {
     input.value = site.id;
     input.checked = site.id === state.site.id;
     input.addEventListener('change', () => setSite(site));
-    // Clicking the already-selected site still closes the picker.
-    input.addEventListener('click', closePicker);
     const name = document.createElement('span');
     name.className = 'site-name';
     name.textContent = site.name;
     const meta = document.createElement('span');
     meta.className = 'site-meta';
-    meta.textContent = `${Math.abs(site.latDeg).toFixed(2)}° S, ${site.lonDeg.toFixed(2)}° E. ${coordinateLabel(site)}`;
     label.append(input, name, meta);
     siteList.append(label);
 
     const pin = document.createElement('button');
     pin.type = 'button';
     pin.className = 'pin';
+    pin.hidden = true;
     pin.title = site.name;
-    pin.setAttribute('aria-label', `Select ${site.name}`);
-    pin.addEventListener('click', () => {
-      setSite(site);
-      closePicker();
-    });
+    const translate = () => {
+      meta.textContent = describeSite(site);
+      pin.setAttribute('aria-label', t('Select {site}', { site: site.name }));
+    };
+    translate();
+    onLanguageChange(translate);
+    pin.addEventListener('click', () => setSite(site));
     // Hovering or focusing a pin names it in the note beside the globe.
     const describe = () => {
-      pickedNote = `${site.name}: ${Math.abs(site.latDeg).toFixed(2)}° S, ${site.lonDeg.toFixed(2)}° E. ${coordinateLabel(site)}.`;
+      pickedNote = pinNote(site);
       invalidate();
     };
     const forget = () => {
@@ -276,8 +367,6 @@ function start({ engine, subSolarPoint }: AppData): void {
     option.textContent = site.name;
     siteBSelect.append(option);
   }
-  sitesDetails.open = false;
-
   function setSite(site: SiteData): void {
     switchStartedAt = performance.now();
     const built = !cache.has(site.id);
@@ -287,19 +376,16 @@ function start({ engine, subSolarPoint }: AppData): void {
     if (state.compare?.sameSite) state.compare.site = site;
     state.featured = false;
     pickedNote = '';
-    snapLook = state.lookMode !== 'manual';
     timelineKey = '';
     for (const input of siteList.querySelectorAll<HTMLInputElement>('input')) input.checked = input.value === site.id;
-    announce(`Showing ${site.name}`);
-    syncUrl();
+    announce(t('Showing {site}', { site: site.name }));
     invalidate();
   }
 
-  function setTime(tMs: number, options: { keepPlaying?: boolean; featured?: boolean } = {}): void {
+  function setTime(tMs: number, featured = false): void {
     state.tMs = clampTime(tMs);
-    if (!options.keepPlaying) state.playing = false;
-    state.featured = options.featured ?? false;
-    syncUrl();
+    state.followNow = false;
+    state.featured = featured;
     invalidate();
   }
 
@@ -308,16 +394,16 @@ function start({ engine, subSolarPoint }: AppData): void {
     const site = nearestSite(registry.all(), latDeg, lonDeg, PICK_TOLERANCE_DEG);
     if (site) {
       setSite(site);
-      closePicker();
       return;
     }
-    pickedNote = `${Math.abs(latDeg).toFixed(2)}° ${latDeg < 0 ? 'S' : 'N'}, ${lonDeg.toFixed(2)}° E: no listed site at this point.`;
+    pickedNote = emptyPointNote(latDeg, lonDeg);
     invalidate();
   }
 
   // ----- comparison -----
   function setCompare(next: CompareState | null): void {
     compareStartedAt = performance.now();
+    if (next && !state.compare) state.aimB = state.aim;
     state.compare = next;
     if (next) {
       const built = !cache.has(next.site.id);
@@ -325,61 +411,61 @@ function start({ engine, subSolarPoint }: AppData): void {
       if (built) perf.cacheBuildMs[next.site.id] = Math.round(performance.now() - compareStartedAt);
       state.featured = false;
     }
-    snapLook = state.lookMode !== 'manual';
     timelineKey = '';
-    syncUrl();
     invalidate();
   }
-  const scenarioBTime = () => Math.min(endMs, state.tMs + (state.compare?.offsetMs ?? 0));
+  const compareOffset = (compare: CompareState) => compare.delay ? delayOffset(state.tMs, compare.delay, zone) : 0;
+  const scenarioBTime = (compare: CompareState) => clampTime(state.tMs + compareOffset(compare));
   const effectiveExaggeration = () => (state.compare ? Math.min(state.exaggeration, COMPARE_EXAGGERATION) : state.exaggeration);
-  const offsetPhrase = (offsetMs: number) => {
-    if (offsetMs === 0) return 'same landing time as A';
-    if (offsetMs === DELAY_MS.day) return '1 day after A';
-    if (offsetMs === DELAY_MS.week) return '1 week after A';
-    if (offsetMs === DELAY_MS.lunarCycle) return '1 lunar cycle after A';
-    return `${(offsetMs / DAY).toFixed(1)} days after A`;
+
+  function captureReport(): ReportSnapshot {
+    const comparison = state.compare;
+    const frame = skyFraming();
+    const scene = (key: 'A' | 'B', site: SiteData, requestedAtMs: number, aim: SkyAim) => ({
+      key, site, requestedAtMs, aim, sky: engine.skyAt(site.id, clampTime(requestedAtMs)), windows: cache.get(site.id),
+    });
+    const scenarios = [scene('A', state.site, state.tMs, state.aim)];
+    if (comparison) scenarios.push(scene('B', comparison.site, state.tMs + compareOffset(comparison), state.aimB));
+    return {
+      scenarios, zone, coverage: engine.coverage, mission: state.mission,
+      horizontalFovDeg: frame.hFovDeg,
+      verticalFovDeg: frame.hFovDeg * frame.height / (Math.max(1, frame.width) * frame.exaggeration),
+      exaggeration: frame.exaggeration,
+    };
+  }
+  const offsetPhrase = (delay: Delay | null) => {
+    if (delay === 'day') return t('1 day after A');
+    if (delay === 'week') return t('1 week after A');
+    if (delay === 'lunarCycle') return t('1 lunar cycle after A');
+    return t('same landing time as A');
   };
 
-  function bandLabel(node: HTMLElement, letter: string, title: string, detail: string): void {
-    if (node.childElementCount === 0) {
-      const badge = document.createElement('span');
-      badge.className = 'band-letter';
-      const name = document.createElement('span');
-      const small = document.createElement('small');
-      node.append(badge, name, small);
-    }
-    const [badge, name, small] = Array.from(node.children) as HTMLElement[];
-    setText(badge, letter);
-    setText(name, title);
-    setText(small, detail);
-  }
-
-  const compareCells = new Map<string, { a: HTMLElement; b: HTMLElement; d: HTMLElement }>();
+  const compareCells = new Map<string, { heading: HTMLElement; a: HTMLElement; b: HTMLElement; d: HTMLElement }>();
   function compareRow(key: string, label: string) {
     let cells = compareCells.get(key);
     if (!cells) {
       const tr = document.createElement('tr');
       const th = document.createElement('th');
       th.scope = 'row';
-      th.textContent = label;
-      cells = { a: document.createElement('td'), b: document.createElement('td'), d: document.createElement('td') };
+      cells = { heading: th, a: document.createElement('td'), b: document.createElement('td'), d: document.createElement('td') };
       tr.append(th, cells.a, cells.b, cells.d);
       compareBody.append(tr);
       compareCells.set(key, cells);
     }
+    setText(cells.heading, label);
     return cells;
   }
 
   function updateCompareDom(): void {
     const compare = state.compare;
     app.classList.toggle('is-comparing', compare !== null);
-    comparePanel.hidden = compare === null;
+    comparePanel.toggleAttribute('hidden', compare === null);
     bandA.hidden = compare === null;
     bandB.hidden = compare === null;
     compareToggle.setAttribute('aria-pressed', String(compare !== null && !compare.sameSite));
-    setText(compareToggle, compare !== null && !compare.sameSite ? 'Close comparison' : 'Compare sites');
+    setText(compareToggle, t(compare !== null && !compare.sameSite ? 'Close comparison' : 'Compare sites'));
     for (const button of document.querySelectorAll<HTMLButtonElement>('[data-delay]')) {
-      const active = compare !== null && compare.sameSite && compare.offsetMs === DELAY_MS[button.dataset.delay as Delay];
+      const active = compare !== null && compare.sameSite && compare.delay === button.dataset.delay;
       button.setAttribute('aria-pressed', String(active));
     }
     for (const button of document.querySelectorAll<HTMLButtonElement>('[data-mission]')) {
@@ -388,10 +474,11 @@ function start({ engine, subSolarPoint }: AppData): void {
     if (!compare) return;
 
     if (document.activeElement !== siteBSelect) siteBSelect.value = compare.site.id;
-    const tB = scenarioBTime();
+    const plannedB = state.tMs + compareOffset(compare);
+    const tB = clampTime(plannedB);
     const days = missionDays(state.mission);
-    const a = summarizeFromWindows(cache.get(state.site.id), state.tMs, days, endMs);
-    const b = summarizeFromWindows(cache.get(compare.site.id), tB, days, endMs);
+    const a = summarizeFromWindows(cache.get(state.site.id), state.tMs, days, endMs, zone);
+    const b = summarizeFromWindows(cache.get(compare.site.id), tB, days, endMs, zone);
     const rows = diffRows(a, b);
     setText(text.cmpHeadline, headline(rows, state.mission));
     for (const row of rows) {
@@ -404,76 +491,152 @@ function start({ engine, subSolarPoint }: AppData): void {
       cells.d.classList.toggle('is-gain', row.better === 'b');
       cells.d.classList.toggle('is-loss', row.better === 'a');
     }
-    const pastEnd = state.tMs + compare.offsetMs > endMs;
-    const dataEnd = formatUtcDate(endMs);
-    let note = `Hours counted from each landing time over ${state.mission === 'cycle' ? 'one lunar cycle' : `${state.mission} days`}. The better value is underlined.`;
-    if (pastEnd) note += ` B would land after the data ends, so it is held at ${dataEnd}.`;
-    else if (a.truncated || b.truncated) note += ` The data ends on ${dataEnd}, so ${a.truncated && b.truncated ? 'both windows are' : a.truncated ? "A's window is" : "B's window is"} cut short.`;
+    const pastEnd = plannedB > endMs;
+    const dataEnd = dateText(endMs);
+    const duration = state.mission === 'cycle' ? t('one lunar cycle') : t('{days} days', { days: state.mission });
+    let note = t('Hours counted from each landing time over {duration}. The better value is underlined.', { duration });
+    if (pastEnd) note += ' ' + t('B would land after the data ends, so it is held at {date}.', { date: dataEnd });
+    else if (a.truncated || b.truncated) {
+      const message = a.truncated && b.truncated ? 'The data ends on {date}, so both windows are cut short.'
+        : a.truncated ? "The data ends on {date}, so A's window is cut short." : "The data ends on {date}, so B's window is cut short.";
+      note += ' ' + t(message, { date: dataEnd });
+    }
     setText(text.cmpNote, note);
 
-    bandLabel(bandA, 'A', state.site.name, `Landing ${formatUtc(state.tMs)}`);
-    bandLabel(bandB, 'B', compare.site.name, `Landing ${formatUtc(tB)}, ${offsetPhrase(compare.offsetMs)}`);
-    const bandHeight = (skySize.height - dockHeight) / 2;
-    bandA.style.top = '16px';
-    bandB.style.top = `${Math.round(bandHeight + 12)}px`;
+    const landingA = t('Landing {date}', { date: dateTimeText(state.tMs) });
+    const landingB = `${t('Landing {date}', { date: dateTimeText(tB) })}, ${offsetPhrase(compare.delay)}`;
+    setText(bandLines[0][0], state.site.name);
+    setText(bandLines[0][1], landingA);
+    setText(bandLines[1][0], compare.site.name);
+    setText(bandLines[1][1], landingB);
+    setText(text.cmpSiteA, `A · ${state.site.name} · ${landingA}`);
+    setText(text.cmpSiteB, `B · ${compare.site.name} · ${landingB}`);
   }
 
   // ----- layout -----
+  function measureSkyCaptions(canvasBounds = skyCanvas.getBoundingClientRect()): void {
+    for (const [band, label] of [['a', bandA], ['b', bandB]] as const) {
+      const { x, y, width, height } = label.getBoundingClientRect();
+      skyCaptions[band] = width && height ? { x: x - canvasBounds.x, y: y - canvasBounds.y, width, height } : undefined;
+    }
+  }
+
   function measure(): void {
     const skyBox = skyCanvas.getBoundingClientRect();
     skySize = { width: skyBox.width, height: skyBox.height };
+    measureSkyCaptions(skyBox);
     const tlBox = timelineCanvas.getBoundingClientRect();
     timelineSize = { width: tlBox.width, height: tlBox.height };
-    dockHeight = overlayLayout.matches ? dock.getBoundingClientRect().height : 0;
-    // Keep the elevation ruler and the band label clear of the title block in the top-left corner.
-    const titleBlock = (overlayLayout.matches ? rail : brand).getBoundingClientRect();
-    skyTop = titleBlock.bottom - skyBox.top + 10;
-    app.style.setProperty('--dock-h', `${Math.round(dockHeight)}px`);
+    globeSize = globeCanvas.getBoundingClientRect().width;
+    compassSize = compassCanvas.getBoundingClientRect().width;
     timelineKey = '';
     invalidate();
   }
   const resizeObserver = new ResizeObserver(measure);
   resizeObserver.observe(skyCanvas);
-  resizeObserver.observe(dock);
   resizeObserver.observe(timelineCanvas);
-  resizeObserver.observe(rail);
-  resizeObserver.observe(brand);
-  overlayLayout.addEventListener('change', measure);
+  resizeObserver.observe(globeCanvas);
+  resizeObserver.observe(compassCanvas);
+  const captionObserver = new ResizeObserver(() => {
+    measureSkyCaptions();
+    dirty = true;
+  });
+  captionObserver.observe(bandA);
+  captionObserver.observe(bandB);
   measure();
 
-  const horizontalFov = () => (skySize.width >= 1000 ? 140 : skySize.width >= 600 ? 120 : 96);
+  const sideBySide = () => {
+    if (!state.compare) return false;
+    const shortMobileSky = app.hasAttribute('data-mobile-workspace') && skySize.height < 105;
+    const minimum = shortMobileSky ? 250 : 320 + 140 * Math.max(0, theme.fontScale - 1);
+    return skySize.width >= minimum && skySize.width >= skySize.height * 1.6;
+  };
+  const selectedSkyFov = () => Math.round(state.focus?.autoFov ?? workspace.skyFovDeg);
+  function visibleSkyFov(now: number): number {
+    if (state.focus?.autoFov !== undefined) return state.focus.autoFov;
+    const target = workspace.skyFovDeg;
+    if (!zoomTransition || zoomTransition.to !== target) return target;
+    const progress = Math.min(1, Math.max(0, (now - zoomTransition.startedAt) / TYPED_ZOOM_MS));
+    // Interpolate by relative magnification so the same gesture feels similar at either end of the scale.
+    const { from } = zoomTransition;
+    return from * (target / from) ** (1 - (1 - progress) ** 3);
+  }
+  const skyFraming = (split = sideBySide(), now = performance.now()): SkyFraming => ({
+    width: split ? skySize.width / 2 : skySize.width,
+    height: state.compare && !split ? skySize.height / 2 : skySize.height,
+    hFovDeg: visibleSkyFov(now),
+    exaggeration: effectiveExaggeration(),
+  });
+  function rulerAt(event: MouseEvent): RulerHit | null {
+    const bounds = skyCanvas.getBoundingClientRect();
+    let x = event.clientX - bounds.left;
+    let y = event.clientY - bounds.top;
+    if (x < 0 || x >= bounds.width || y < 0 || y >= bounds.height) return null;
+    const split = sideBySide();
+    const { width, height } = skyFraming(split);
+    const second = state.compare !== null && (split ? x >= width : y >= height);
+    const band = second ? 'b' : 'a';
+    const caption = state.compare ? skyCaptions[band] : undefined;
+    if (caption && x >= caption.x && x < caption.x + caption.width && y >= caption.y && y < caption.y + caption.height) {
+      return null;
+    }
+    if (second && split) x -= width;
+    if (second && !split) y -= height;
+    const axis = skyRulerAt(x, y, width, height, SKY_INSETS);
+    return axis ? { axis, band } : null;
+  }
+
+  const sameRuler = (a: RulerHit | null, b: RulerHit | null) => a?.axis === b?.axis && a?.band === b?.band;
+  const lockedRuler = () => skyDrag ? skyDrag.ruler : wheelRuler;
+  const displayedRuler = () => lockedRuler() ?? (skyDrag ? null : hoveredRuler);
+
+  function updateRuler(): void {
+    const hit = displayedRuler();
+    skyCanvas.dataset.ruler = hit?.axis ?? '';
+    dirty = true;
+  }
 
   // ----- timeline range -----
-  function rangeSpan(): number {
-    return state.range === 'all' ? endMs - startMs : Number(state.range) * DAY;
-  }
-  function ensureRange(): TimelineRange {
-    const spanMs = rangeSpan();
-    if (state.range === 'all') state.rangeStartMs = startMs;
-    else if (state.tMs < state.rangeStartMs || state.tMs > state.rangeStartMs + spanMs) {
-      state.rangeStartMs = Math.min(Math.max(state.tMs - spanMs * 0.08, startMs), endMs - spanMs);
+  function centerRange(): void {
+    if (state.range === 'all') {
+      state.rangeStartMs = startMs;
+      return;
     }
-    return { startMs: state.rangeStartMs, spanMs };
+    const days = Number(state.range);
+    const span = zone.addDays(state.tMs, days) - state.tMs;
+    const latestStart = zone.addDays(endMs, -days);
+    state.rangeStartMs = Math.round(Math.min(Math.max(state.tMs - span * 0.08, startMs), latestStart));
+  }
+
+  function ensureRange(): TimelineRange {
+    if (state.range === 'all') return { startMs, spanMs: endMs - startMs };
+    const days = Number(state.range);
+    let rangeEnd = Math.min(endMs, zone.addDays(state.rangeStartMs, days));
+    if (state.tMs < state.rangeStartMs || state.tMs > rangeEnd) {
+      centerRange();
+      rangeEnd = Math.min(endMs, zone.addDays(state.rangeStartMs, days));
+    }
+    return { startMs: state.rangeStartMs, spanMs: rangeEnd - state.rangeStartMs };
   }
 
   // ----- text -----
   const untilText = (body: Body, c: Countdown, b: BodyState) => {
     const isSun = body === 'sun';
-    const name = isSun ? 'Sun' : 'Earth';
-    const setWord = isSun ? 'Sunset' : 'Earthset';
-    const riseWord = isSun ? 'Sunrise' : 'Earthrise';
-    const dataEnd = formatUtcDate(endMs);
+    const dataEnd = dateText(endMs);
+    const none = t('None before {date}', { date: dataEnd });
     if (c.visible) {
       const share = Math.round(b.visibleFraction * 100);
-      const note = share >= 100 ? `${name} fully clear of the terrain` : `${share}% of the ${name}'s disc clear of the terrain`;
+      const note = share >= 100
+        ? t(isSun ? 'Sun fully clear of the terrain' : 'Earth fully clear of the terrain')
+        : t(isSun ? "{share}% of the Sun's disc clear of the terrain" : "{share}% of the Earth's disc clear of the terrain", { share });
       return c.msUntilSet === null
-        ? { label: `${setWord}`, value: `None before ${dataEnd}`, note: `${note}. It stays up past the end of the data.`, quiet: true }
-        : { label: `${setWord} in`, value: formatCountdown(c.msUntilSet), note, quiet: false };
+        ? { label: t(isSun ? 'Sunset' : 'Earthset'), value: none, note: t('{note}. It stays up past the end of the data.', { note }), quiet: true }
+        : { label: t(isSun ? 'Sunset in' : 'Earthset in'), value: formatCountdown(c.msUntilSet), note, quiet: false };
     }
-    const note = `${name} is behind the terrain`;
+    const note = t(isSun ? 'Sun is behind the terrain' : 'Earth is behind the terrain');
     return c.msUntilRise === null
-      ? { label: `${riseWord}`, value: `None before ${dataEnd}`, note: `${note} until the data ends.`, quiet: true }
-      : { label: `${riseWord} in`, value: formatCountdown(c.msUntilRise), note, quiet: false };
+      ? { label: t(isSun ? 'Sunrise' : 'Earthrise'), value: none, note: t('{note} until the data ends.', { note }), quiet: true }
+      : { label: t(isSun ? 'Sunrise in' : 'Earthrise in'), value: formatCountdown(c.msUntilRise), note, quiet: false };
   };
 
   function setText(node: HTMLElement, value: string): void {
@@ -483,8 +646,19 @@ function start({ engine, subSolarPoint }: AppData): void {
   function updateDom(sun: BodyState, earth: BodyState): void {
     const site = state.site;
     setText(text.siteTitle, site.name);
-    setText(text.siteKind, `${coordinateLabel(site)}. ${site.program ?? ''}`);
-    setText(text.clock, formatUtc(state.tMs));
+    const siteKind = `${coordinateLabel(site)}. ${t(site.program ?? '')}`;
+    setText(text.siteKind, siteKind);
+    setText(text.siteProvenance, siteKind);
+    setText(text.clock, dateTimeText(state.tMs, true));
+    const nowAvailable = liveClock(Date.now(), engine.coverage).available;
+    text.clockMode.hidden = !state.followNow || !state.playing;
+    if (!text.clockMode.hidden) {
+      setText(text.clockMode, t(nowAvailable ? 'Real time' : 'Current time outside data coverage'));
+    }
+    for (const select of rangeSelects) {
+      if (select.value !== state.range) select.value = state.range;
+    }
+    setText(text.readings, t(state.compare ? 'Sky readings (A)' : 'Sky readings'));
 
     const counters: Array<[Body, BodyState, HTMLElement, HTMLElement, HTMLElement]> = [
       ['sun', sun, text.sunLabel, text.sunValue, text.sunNote],
@@ -503,81 +677,87 @@ function start({ engine, subSolarPoint }: AppData): void {
       ['earth', earth],
     ];
     for (const [key, b] of cells) {
-      setText(el(`r-${key}-el`), `${b.elDeg.toFixed(2)}°`);
+      setText(el(`r-${key}-el`), `${decimal(b.elDeg, 2)}°`);
       setText(el(`r-${key}-az`), `${b.azDeg.toFixed(0)}° ${cardinal(b.azDeg)}`);
-      setText(el(`r-${key}-hz`), `${b.horizonDeg.toFixed(2)}°`);
+      setText(el(`r-${key}-hz`), `${decimal(b.horizonDeg, 2)}°`);
       setText(el(`r-${key}-fr`), `${Math.round(b.visibleFraction * 100)}%`);
+      setText(el(`r-${key}-clearance`), `${b.marginDeg >= 0.005 ? '+' : ''}${decimal(b.marginDeg, 2)}°`);
+      setText(el(`r-${key}-diameter`), `${decimal(b.angularRadiusDeg * 2, 2)}°`);
     }
 
-    if (document.activeElement !== whenInput) whenInput.value = toInputValue(state.tMs);
-    setText(playButton, state.playing ? 'Pause' : 'Play');
-    playButton.disabled = !state.playing && state.tMs >= endMs;
+    if (document.activeElement !== whenInput) whenInput.value = toInputValue(state.tMs, true, zone);
+    if (Number(speedSelect.value) !== state.speed) speedSelect.value = String(state.speed);
+    setText(playButton, t(state.playing ? 'Pause' : 'Play'));
 
     sunriseButton.disabled = nextStart(cache.get(site.id).sun, state.tMs) === null;
-    nowButton.disabled = Date.now() < startMs || Date.now() > endMs;
+    nowButton.disabled = !nowAvailable;
     featuredButton.disabled = featuredSunrise === null;
 
     text.featured.hidden = !state.featured;
     if (state.featured && featuredSunrise !== null) {
-      setText(text.featured, `Featured moment: sunrise at the IM-2 site, ${formatUtcDate(featuredSunrise)}`);
+      setText(text.featured, t('Featured moment: sunrise at the IM-2 site, {date}', { date: dateText(featuredSunrise) }));
     }
 
     const shown = effectiveExaggeration();
     setText(
       text.scale,
-      shown !== 1
-        ? `Disc sizes and terrain heights are drawn ${shown}× larger. Directions and rise and set times are exact.`
-        : 'True scale: the Sun is about half a degree wide, the Earth about two.',
+      shown !== 1 ? t('Terrain and discs at {scale}× scale', { scale: shown }) : t('Terrain and discs at true scale'),
     );
-    setText(scaleToggle, state.exaggeration !== 1 ? 'Show true scale' : `Enlarge ${state.compare ? COMPARE_EXAGGERATION : EXAGGERATION}×`);
-
-    for (const button of document.querySelectorAll<HTMLButtonElement>('[data-look]')) {
-      button.setAttribute('aria-pressed', String(button.dataset.look === state.lookMode));
+    setText(scaleToggle, state.exaggeration !== 1 ? t('Show true scale')
+      : t('Enlarge {scale}×', { scale: state.compare ? COMPARE_EXAGGERATION : EXAGGERATION }));
+    const fov = selectedSkyFov();
+    const fovText = String(fov);
+    for (const { trigger, input } of fovEditors) {
+      setText(trigger, fovText);
+      const label = t('Edit horizontal field of view, {degrees} degrees', { degrees: fov });
+      if (trigger.getAttribute('aria-label') !== label) trigger.setAttribute('aria-label', label);
+      if (input !== fovDraft && input.value !== fovText) input.value = fovText;
     }
-    for (const button of document.querySelectorAll<HTMLButtonElement>('[data-range]')) {
-      button.setAttribute('aria-pressed', String(button.dataset.range === state.range));
+    for (const button of zoomButtons) {
+      const limit = button.dataset.skyZoom === 'in' ? MIN_SKY_FOV : MAX_SKY_FOV;
+      button.setAttribute('aria-disabled', String(fov === limit));
     }
 
+    for (const button of focusButtons) {
+      button.setAttribute('aria-pressed', String(button.dataset.focus === state.focus?.mode));
+    }
+    const aimDescription = t('Camera azimuth {az}°, elevation {el}°.', {
+      az: Math.round(state.aim.azDeg) % 360, el: Math.round(state.aim.elDeg),
+    });
+    if (skyCanvas.getAttribute('aria-description') !== aimDescription) skyCanvas.setAttribute('aria-description', aimDescription);
     timelineCanvas.setAttribute('aria-valuemin', String(startMs));
     timelineCanvas.setAttribute('aria-valuemax', String(endMs));
     timelineCanvas.setAttribute('aria-valuenow', String(Math.round(state.tMs)));
-    timelineCanvas.setAttribute('aria-valuetext', formatUtc(state.tMs));
+    timelineCanvas.setAttribute('aria-valuetext', dateTimeText(state.tMs, true));
 
     updateCompareDom();
   }
 
   // ----- globe -----
   function drawGlobePanel(): void {
-    const view = globeViewAt(globeProgress, GLOBE_SIZE);
-    drawGlobe(globeCanvas, GLOBE_SIZE, view, subSolarPoint(state.tMs), globeProgress);
-    const panelRadius = GLOBE_SIZE / 2 - 6;
+    const view = globeViewAt(globeProgress, globeSize);
+    drawGlobe(globeCanvas, globeSize, view, subSolarPoint(state.tMs), globeProgress);
+    const center = globeSize / 2;
+    const panelRadius = center - 6;
     for (const site of registry.all()) {
       const pin = pins.get(site.id);
       if (!pin) continue;
       const p = projectGlobe(site.latDeg, site.lonDeg, view);
-      const inside = p.visible && (p.x - GLOBE_SIZE / 2) ** 2 + (p.y - GLOBE_SIZE / 2) ** 2 <= panelRadius ** 2;
+      const inside = p.visible && (p.x - center) ** 2 + (p.y - center) ** 2 <= panelRadius ** 2;
       pin.hidden = !inside;
+      // A moving pin can cross another site under the pointer while the globe turns.
+      pin.disabled = globeProgress < 1;
       pin.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
       pin.classList.toggle('is-a', site.id === state.site.id);
       pin.classList.toggle('is-b', state.compare !== null && site.id === state.compare.site.id && site.id !== state.site.id);
     }
-    setText(
-      globeNote,
-      pickedNote || 'Lit side at the time shown, without terrain shadows. The side facing the Earth is up. Amber is the selected site.',
-    );
+    setText(globeNote, pickedNote || defaultGlobeNote());
   }
 
-  sitesDetails.addEventListener('toggle', () => {
-    if (sitesDetails.open) {
-      globeProgress = reducedMotion ? 1 : 0;
-      pickedNote = '';
-    }
-    invalidate();
-  });
   globeCanvas.addEventListener('click', (event) => {
     if (globeProgress < 1) return;
     const box = globeCanvas.getBoundingClientRect();
-    const point = unprojectGlobe(event.clientX - box.left, event.clientY - box.top, globeViewAt(1, GLOBE_SIZE));
+    const point = unprojectGlobe(event.clientX - box.left, event.clientY - box.top, globeViewAt(1, box.width));
     if (point) pickPoint(point.latDeg, point.lonDeg);
   });
 
@@ -591,56 +771,93 @@ function start({ engine, subSolarPoint }: AppData): void {
     frame(now);
   }
 
-  const lookTarget = (sky: SkyState, fov: number) =>
-    state.lookMode === 'sun' ? sky.sun.azDeg : state.lookMode === 'earth' ? sky.earth.azDeg : chooseLookAz(sky.sun.azDeg, sky.earth.azDeg, fov, 22);
-
   function drawBand(
     ctx: CanvasRenderingContext2D,
-    top: number,
-    height: number,
+    { left, top }: { left: number; top: number },
     site: SiteData,
     sky: SkyState,
-    lookAzDeg: number,
-    safeTop: number,
-    safeBottom: number,
-  ): void {
+    view: SkyViewport,
+    band: RulerHit['band'],
+    pointer?: SkyPointer,
+  ) {
     ctx.save();
     ctx.beginPath();
-    ctx.rect(0, top, skySize.width, height);
+    ctx.rect(left, top, view.width, view.height);
     ctx.clip();
-    ctx.translate(0, top);
+    ctx.translate(left, top);
+    const display = settings.display;
+    const caption = state.compare ? skyCaptions[band] : undefined;
+    const position = pointer && { x: pointer.x - left, y: pointer.y - top };
+    const cursor = position && position.x >= 0 && position.x < view.width && position.y >= 0 && position.y < view.height
+      ? position : undefined;
     drawSky(ctx, {
-      view: {
-        width: skySize.width,
-        height,
-        lookAzDeg,
-        hFovDeg: horizontalFov(),
-        horizonY: (height - safeBottom) * (state.compare ? 0.72 : 0.76),
-        exaggeration: effectiveExaggeration(),
-      },
+      view,
       site,
       sky,
-      safe: { left: 0, right: 0, top: safeTop, bottom: safeBottom },
+      safe: SKY_INSETS,
+      caption: caption && { ...caption, x: caption.x - left, y: caption.y - top },
+      rulerHighlights: rulerHighlights[band],
+      showStars: display.stars,
+      showHorizonGuide: display.horizonGuide,
+      showOffscreenDetails: display.offscreenBodyDetails,
+      showInViewDetails: display.inViewBodyDetails,
+      guides: display,
+      pointer: cursor,
     });
     ctx.restore();
+    if (!skyTechnical.hidden) {
+      const { readings, scale } = skyGuideReadout(view, sky, display);
+      if (state.compare) {
+        if (readings) setText(skyTechnicalText[band], `${band.toUpperCase()} · ${readings}`);
+        if (band === 'a') setText(skyTechnicalScale, scale);
+      } else {
+        setText(skyTechnicalText.a, readings ? `${readings} · ${scale}` : scale);
+      }
+    }
+    return cursor && { band, reading: skyPointerReading(cursor, view, site.horizon), approximate: site.horizon.approximate };
   }
 
-  function frame(now: number): void {
+  function updateCursorDisplay(sample: ReturnType<typeof drawBand>): void {
+    const reading = sample?.reading;
+    const signed = (angle: number | undefined, approximate = false) => {
+      if (angle === undefined) return '—';
+      const rounded = Math.round(angle * 10) / 10;
+      return `${approximate ? '≈' : ''}${rounded > 0 ? '+' : ''}${decimal(rounded, 1)}°`;
+    };
+    setText(cursorFields.band, state.compare && sample ? ` ${sample.band.toUpperCase()}` : '');
+    const az = reading ? (Math.round(reading.azDeg * 10) % 3600) / 10 : undefined;
+    setText(cursorFields.az, az === undefined ? '—' : `${decimal(az, 1)}°`);
+    setText(cursorFields.el, signed(reading?.elDeg));
+    setText(cursorFields.horizon, signed(reading?.horizonDeg, sample?.approximate));
+    setText(cursorFields.margin, signed(reading?.marginDeg, sample?.approximate));
+  }
+
+  function frame(now: number, benchmark = false): void {
     const dt = frameDelta(now, lastFrame);
     const rawDt = now - lastFrame;
     lastFrame = Math.max(lastFrame, now);
     // Whatever happened before, never ask the engine for a time outside the data.
     state.tMs = clampTime(state.tMs);
 
-    if (state.playing) {
-      const clock = advanceClock(state.tMs, dt, state.speed, engine.coverage);
-      state.tMs = clock.tMs;
-      if (clock.ended) {
-        state.playing = false;
-        announce(`Reached the end of the data, ${formatUtcDate(endMs)}`);
-        domDueAt = 0;
+    if (state.playing || benchmark) {
+      const previousTime = state.tMs;
+      if (state.followNow && !benchmark) {
+        const clock = liveClock(Date.now(), engine.coverage);
+        state.tMs = clock.tMs;
+        if (clock.available !== liveAvailable) {
+          liveAvailable = clock.available;
+          domDueAt = 0;
+          dirty = true;
+        }
+      } else {
+        const clock = advanceClock(state.tMs, dt, state.speed, engine.coverage);
+        state.tMs = clock.tMs;
+        if (clock.wrapped && !benchmark) {
+          announce(t('Playback returned to the start of the data, {date}', { date: dateText(startMs) }));
+          domDueAt = 0;
+        }
       }
-      dirty = true;
+      dirty ||= state.tMs !== previousTime || benchmark;
       fpsFrames++;
       perf.frames++;
       if (perf.frames > 5) perf.worstFrameMs = Math.max(perf.worstFrameMs, Math.round(rawDt));
@@ -653,83 +870,125 @@ function start({ engine, subSolarPoint }: AppData): void {
       fpsFrames = 0;
       fpsWindowStart = now;
     }
-    if (!dirty || skySize.width === 0) return;
+    if (!dirty || skySize.width === 0 || skySize.height === 0) return;
     const workStart = performance.now();
 
-    const compare = state.compare;
-    const fov = horizontalFov();
-    const skyA = engine.skyAt(state.site.id, state.tMs);
-    const skyB = compare ? engine.skyAt(compare.site.id, scenarioBTime()) : null;
-
-    // Where each window faces.
-    let settling = false;
-    if (state.lookMode !== 'manual') {
-      const ease = 1 - Math.exp(-dt / 320);
-      const targetA = lookTarget(skyA, fov);
-      const targetB = skyB ? lookTarget(skyB, fov) : targetA;
-      if (snapLook || reducedMotion) {
-        state.lookAz = targetA;
-        state.lookAzB = targetB;
-      } else {
-        state.lookAz = easeAngle(state.lookAz, targetA, ease);
-        state.lookAzB = easeAngle(state.lookAzB, targetB, ease);
-        settling = Math.abs(wrapDeg180(targetA - state.lookAz)) > 0.05 || Math.abs(wrapDeg180(targetB - state.lookAzB)) > 0.05;
+    const activeRuler = displayedRuler();
+    const highlightStep = reducedMotion ? 1 : dt / RULER_HIGHLIGHT_MS;
+    let rulersMoving = false;
+    for (const band of ['a', 'b'] as const) {
+      for (const axis of ['azimuth', 'elevation'] as const) {
+        const highlighted = activeRuler?.band === band && activeRuler.axis === axis;
+        const previous = rulerHighlights[band][axis];
+        const next = highlighted ? Math.min(1, previous + highlightStep) : Math.max(0, previous - highlightStep);
+        rulerHighlights[band][axis] = next;
+        rulersMoving ||= next !== Number(highlighted);
       }
-    } else {
-      state.lookAzB = state.lookAz;
     }
-    snapLook = false;
+
+    const compare = state.compare;
+    const split = sideBySide();
+    if (zoomTransition && (now - zoomTransition.startedAt >= TYPED_ZOOM_MS || zoomTransition.to !== workspace.skyFovDeg)) {
+      zoomTransition = null;
+    }
+    const framing = skyFraming(split, now);
+    const { width: bandWidth, height } = framing;
+    const skyA = engine.skyAt(state.site.id, state.tMs);
+    const offsetMs = compare ? compareOffset(compare) : 0;
+    const skyB = compare ? engine.skyAt(compare.site.id, clampTime(state.tMs + offsetMs)) : null;
+
+    if (state.focus) {
+      const { mode, transition } = state.focus;
+      const progress = transition ? (now - transition.startedAt) / transition.duration : 1;
+      let targetA: SkyAim;
+      let targetB: SkyAim | undefined;
+      if (mode === 'both') {
+        const pairA = frameSkyPair(skyA, framing);
+        const pairB = skyB && frameSkyPair(skyB, framing);
+        const desired = Math.max(pairA.fovDeg, pairB ? pairB.fovDeg : 0);
+        framing.hFovDeg = transition
+          ? transition.fromFov * (desired / transition.fromFov) ** easeFocusProgress(progress)
+          : desired;
+        state.focus.autoFov = framing.hFovDeg;
+        targetA = pairA.aim;
+        targetB = pairB ? pairB.aim : undefined;
+      } else {
+        targetA = skyA[mode];
+        targetB = skyB?.[mode];
+      }
+      state.aim = transition ? easeSkyAim(transition.fromA, targetA, progress) : targetA;
+      if (targetB) {
+        state.aimB = transition ? easeSkyAim(transition.fromB, targetB, progress) : targetB;
+      }
+      if (transition && progress >= 1) {
+        state.focus.transition = undefined;
+        domDueAt = 0;
+      }
+    }
 
     const skyCtx = fitCanvas(skyCanvas, skySize.width, skySize.height);
+    skyTechnical.toggleAttribute('hidden', !settings.display.technicalReadout && !settings.display.angularGrid);
+    skyTechnicalText.a.toggleAttribute('hidden', !!compare && !settings.display.technicalReadout);
+    skyTechnicalText.b.toggleAttribute('hidden', !compare || !settings.display.technicalReadout);
+    skyTechnicalScale.toggleAttribute('hidden', !compare);
+    skyCursor.hidden = !settings.display.cursorReadout;
+    if (skyStage.classList.contains('is-side-by-side') !== split) {
+      skyStage.classList.toggle('is-side-by-side', split);
+      measureSkyCaptions();
+    }
+    let pointer: SkyPointer | undefined;
+    if (!skyCursor.hidden && skyPointer && !skyStage.inert) {
+      const { left, top } = skyCanvas.getBoundingClientRect();
+      pointer = { x: skyPointer.x - left, y: skyPointer.y - top };
+    }
+    let cursorSample = drawBand(skyCtx, { left: 0, top: 0 }, state.site, skyA, aimSkyViewport(framing, state.aim), 'a', pointer);
     if (compare && skyB) {
-      const bandHeight = (skySize.height - dockHeight) / 2;
-      skyCtx.fillStyle = theme.terrainBottom;
-      skyCtx.fillRect(0, 0, skySize.width, skySize.height);
-      drawBand(skyCtx, 0, bandHeight, state.site, skyA, state.lookAz, skyTop, 0);
-      drawBand(skyCtx, bandHeight, bandHeight, compare.site, skyB, state.lookAzB, 8, 0);
-      skyCtx.fillStyle = 'rgba(233, 237, 245, 0.3)';
-      skyCtx.fillRect(0, Math.round(bandHeight) - 0.5, skySize.width, 1);
-    } else {
-      drawBand(skyCtx, 0, skySize.height, state.site, skyA, state.lookAz, skyTop, dockHeight);
-      drawCompass(fitCanvas(compassCanvas, COMPASS_SIZE, COMPASS_SIZE), COMPASS_SIZE, state.site, skyA, state.lookAz, fov);
+      const second = { left: split ? bandWidth : 0, top: split ? 0 : height };
+      const sampleB = drawBand(skyCtx, second, compare.site, skyB, aimSkyViewport(framing, state.aimB), 'b', pointer);
+      cursorSample ??= sampleB;
+      skyCtx.fillStyle = canvasInk(0.3);
+      if (split) skyCtx.fillRect(Math.round(bandWidth) - 0.5, 0, 1, height);
+      else skyCtx.fillRect(0, Math.round(height) - 0.5, bandWidth, 1);
+    }
+    if (!skyCursor.hidden) updateCursorDisplay(cursorSample);
+    if (workspace.isOpen('view') && compassSize > 0) {
+      drawCompass(fitCanvas(compassCanvas, compassSize, compassSize), compassSize, state.site, skyA, state.aim.azDeg, framing.hFovDeg);
     }
 
     // Timeline: lanes are drawn once per site/range/size, only the marker moves every frame.
     const windowsA = cache.get(state.site.id);
+    const sunLabel = t('Sun');
+    const earthLabel = t('Earth');
     const lanes: TimelineLane[] = compare
       ? [
-          { label: 'A Sun', color: theme.sun, labelColor: theme.sun, windows: windowsA.sun, shiftMs: 0 },
-          { label: 'A Earth', color: theme.earth, labelColor: theme.earthLight, windows: windowsA.earth, shiftMs: 0 },
-          { label: 'B Sun', color: theme.sun, labelColor: theme.sun, windows: cache.get(compare.site.id).sun, shiftMs: -compare.offsetMs },
-          { label: 'B Earth', color: theme.earth, labelColor: theme.earthLight, windows: cache.get(compare.site.id).earth, shiftMs: -compare.offsetMs },
+          { label: `A ${sunLabel}`, color: theme.sun, labelColor: theme.sunLabel, windows: windowsA.sun, shiftMs: 0 },
+          { label: `A ${earthLabel}`, color: theme.earth, labelColor: theme.earthLabel, windows: windowsA.earth, shiftMs: 0 },
+          { label: `B ${sunLabel}`, color: theme.sun, labelColor: theme.sunLabel, windows: cache.get(compare.site.id).sun, shiftMs: -offsetMs },
+          { label: `B ${earthLabel}`, color: theme.earth, labelColor: theme.earthLabel, windows: cache.get(compare.site.id).earth, shiftMs: -offsetMs },
         ]
       : [
-          { label: 'Sun', color: theme.sun, labelColor: theme.sun, windows: windowsA.sun, shiftMs: 0 },
-          { label: 'Earth', color: theme.earth, labelColor: theme.earthLight, windows: windowsA.earth, shiftMs: 0 },
+          { label: sunLabel, color: theme.sun, labelColor: theme.sunLabel, windows: windowsA.sun, shiftMs: 0 },
+          { label: earthLabel, color: theme.earth, labelColor: theme.earthLabel, windows: windowsA.earth, shiftMs: 0 },
         ];
-    if (lanes.length !== timelineLanes) {
-      timelineLanes = lanes.length;
-      timelineCanvas.style.height = `${timelineHeight(lanes.length)}px`;
-      timelineSize = { width: timelineSize.width, height: timelineHeight(lanes.length) };
-      timelineKey = '';
-    }
     const range = ensureRange();
     const { width: tlW, height: tlH } = timelineSize;
-    if (tlW > 0) {
-      const key = `${state.site.id}|${compare ? `${compare.site.id}|${compare.offsetMs}` : ''}|${range.startMs}|${range.spanMs}|${tlW}|${tlH}`;
+    if (tlW > 0 && tlH > 0) {
+      const key = `${state.site.id}|${compare ? `${compare.site.id}|${offsetMs}` : ''}|${range.startMs}|${range.spanMs}|${tlW}|${tlH}|${settings.display.theme}|${theme.fontScale}`;
       if (key !== timelineKey) {
-        drawTimelineBase(fitCanvas(baseTimeline, tlW, tlH), tlW, tlH, lanes, range, engine.coverage);
+        drawTimelineBase(fitCanvas(baseTimeline, tlW, tlH), tlW, tlH, lanes, range, engine.coverage, zone, state.range === '1');
         timelineKey = key;
       }
       const ctx = fitCanvas(timelineCanvas, tlW, tlH);
       ctx.clearRect(0, 0, tlW, tlH);
       ctx.drawImage(baseTimeline, 0, 0, tlW, tlH);
-      drawTimelineMarker(ctx, state.tMs, range, tlW, lanes.length, compare ? missionDays(state.mission) * DAY : 0);
+      const missionMs = !compare ? 0 : state.mission === 'cycle' ? LUNAR_CYCLE_MS
+        : zone.addDays(state.tMs, missionDays(state.mission)) - state.tMs;
+      drawTimelineMarker(ctx, state.tMs, range, tlW, tlH, lanes.length, missionMs);
     }
 
     // Site picker globe: only while it is open, and no more often than the text.
     let globeMoving = false;
-    if (sitesDetails.open) {
+    if (workspace.isOpen('sites') && globeSize > 0) {
       if (globeProgress < 1) {
         globeProgress = Math.min(1, globeProgress + dt / GLOBE_OPEN_MS);
         globeMoving = globeProgress < 1;
@@ -752,7 +1011,7 @@ function start({ engine, subSolarPoint }: AppData): void {
       perf.lastCompareOpenMs = Math.round(performance.now() - compareStartedAt);
       compareStartedAt = 0;
     }
-    dirty = state.playing || settling || globeMoving;
+    dirty = rulersMoving || globeMoving || zoomTransition !== null || state.focus?.transition !== undefined;
     const work = performance.now() - workStart;
     perf.workFrames++;
     perf.avgWorkMs += (work - perf.avgWorkMs) / Math.min(perf.workFrames, 120);
@@ -760,57 +1019,222 @@ function start({ engine, subSolarPoint }: AppData): void {
   }
 
   // ----- controls -----
+  const resetDialog = el<HTMLDialogElement>('workspace-reset-dialog');
+  el('workspace-reset').addEventListener('click', () => {
+    resetDialog.returnValue = '';
+    resetDialog.showModal();
+  });
+  resetDialog.addEventListener('close', () => {
+    if (resetDialog.returnValue !== 'restore') return;
+    workspace.reset();
+    zoomTransition = null;
+    viewTool.focus({ preventScroll: true });
+    state.focus = null;
+    state.aim = state.aimB = DEFAULT_SKY_AIM;
+    state.exaggeration = EXAGGERATION;
+    state.range = '30';
+    state.rangeStartMs = startMs;
+    state.mission = '14';
+    if (state.compare) setCompare(null);
+    setSite(defaultSite);
+    announce(t('Workspace defaults restored'));
+  });
+
+  playButton.disabled = false;
   playButton.addEventListener('click', () => {
+    if (state.followNow && state.playing) {
+      state.tMs = liveClock(Date.now(), engine.coverage).tMs;
+      state.followNow = false;
+    }
     state.playing = !state.playing;
-    announce(state.playing ? 'Playing' : 'Paused');
-    if (!state.playing) syncUrl();
+    announce(t(state.playing ? 'Playing' : 'Paused'));
     invalidate();
   });
   speedSelect.addEventListener('change', () => {
     state.speed = Number(speedSelect.value);
+    if (state.followNow && state.speed !== REAL_TIME_SPEED) {
+      state.tMs = liveClock(Date.now(), engine.coverage).tMs;
+      state.followNow = false;
+    }
+    invalidate();
   });
-  whenInput.min = toInputValue(startMs);
-  whenInput.max = toInputValue(endMs);
   whenInput.addEventListener('change', () => {
-    const t = fromInputValue(whenInput.value);
-    if (t === null) return;
-    if (t < startMs || t > endMs) announce(`Data covers ${formatUtcDate(startMs)} to ${formatUtcDate(endMs)}. Moved to the nearest date.`);
-    setTime(t);
-    whenInput.value = toInputValue(state.tMs);
+    const wallTime = whenInput.value;
+    const selectedTime = fromInputValue(wallTime, zone, state.tMs);
+    if (selectedTime === null) return;
+    if (selectedTime < startMs || selectedTime > endMs) announce(t('Data covers {start} to {end}. Moved to the nearest date.', {
+      start: dateText(startMs), end: dateText(endMs),
+    }));
+    else if (toInputValue(selectedTime, wallTime.length > 16, zone) !== wallTime.slice(0, 19)) {
+      announce(t('This local time is skipped. Moved forward to {date}.', { date: dateTimeText(selectedTime, true) }));
+    }
+    setTime(selectedTime);
+    whenInput.value = toInputValue(state.tMs, true, zone);
   });
   featuredButton.addEventListener('click', () => {
     if (featuredSunrise === null) return;
-    if (state.site.id !== DEFAULT_SITE) setSite(resolveSite(DEFAULT_SITE));
-    snapLook = state.lookMode !== 'manual';
-    setTime(featuredStart, { keepPlaying: true, featured: state.compare === null });
-    if (!reducedMotion) state.playing = true;
+    if (state.site.id !== FEATURED_SITE) setSite(resolveSite(FEATURED_SITE));
+    if (state.followNow && !reducedMotion) state.speed = DAY;
+    setTime(featuredStart, state.compare === null);
   });
   nowButton.addEventListener('click', () => {
-    snapLook = state.lookMode !== 'manual';
-    setTime(Date.now());
-    announce(`Showing now, ${formatUtc(state.tMs)}`);
+    const clock = liveClock(Date.now(), engine.coverage);
+    setTime(clock.tMs);
+    state.followNow = true;
+    state.speed = REAL_TIME_SPEED;
+    announce(t('Showing now, {date}', { date: dateTimeText(state.tMs, true) }));
   });
   sunriseButton.addEventListener('click', () => {
     const rise = nextStart(cache.get(state.site.id).sun, state.tMs);
     if (rise === null) return;
-    snapLook = state.lookMode !== 'manual';
     setTime(rise);
-    announce(`Next sunrise, ${formatUtc(rise)}`);
+    announce(t('Next sunrise, {date}', { date: dateTimeText(rise) }));
   });
   scaleToggle.addEventListener('click', () => {
     state.exaggeration = state.exaggeration === 1 ? EXAGGERATION : 1;
     invalidate();
   });
-  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-look]')) {
+  function setSkyFov(degrees: number): boolean {
+    if (!workspace.setSkyFov(degrees)) return false;
+    announce(t('Horizontal field of view: {degrees} degrees', { degrees }));
+    return true;
+  }
+
+  function releasePairFocus(): void {
+    if (state.focus?.mode !== 'both') return;
+    const degrees = selectedSkyFov();
+    state.focus = null;
+    workspace.setSkyFov(degrees);
+  }
+
+  function commitSkyFov(input: HTMLInputElement, animate = true): void {
+    if (input !== fovDraft) return;
+    fovDraft = null;
+    const previous = selectedSkyFov();
+    const degrees = parseSkyFov(input.value, previous);
+    const from = visibleSkyFov(performance.now());
+    input.value = String(degrees);
+    if (degrees === previous) return;
+    releasePairFocus();
+    if (setSkyFov(degrees)) {
+      zoomTransition = animate && !reducedMotion ? { from, to: degrees, startedAt: performance.now() } : null;
+    }
+  }
+
+  function endFovEdit({ trigger, input }: (typeof fovEditors)[number], restoreFocus: boolean): void {
+    if (input.hidden) return;
+    trigger.hidden = false;
+    input.hidden = true;
+    if (restoreFocus) trigger.focus({ preventScroll: true });
+  }
+
+  for (const editor of fovEditors) {
+    const { trigger, input } = editor;
+    trigger.addEventListener('click', () => {
+      input.value = String(selectedSkyFov());
+      input.hidden = false;
+      trigger.hidden = true;
+      input.focus({ preventScroll: true });
+    });
+    input.addEventListener('focus', () => input.select());
+    input.addEventListener('beforeinput', (event) => {
+      if (event.inputType === 'insertText' && /\D/.test(event.data ?? '')) event.preventDefault();
+    });
+    input.addEventListener('input', () => {
+      fovDraft = input;
+      if (/\D/.test(input.value)) input.value = String(parseSkyFov(input.value, selectedSkyFov()));
+    });
+    input.addEventListener('blur', () => {
+      commitSkyFov(input);
+      endFovEdit(editor, false);
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      commitSkyFov(input);
+      endFovEdit(editor, true);
+    });
+  }
+
+  function zoomSky(direction: 'in' | 'out'): void {
+    if (fovDraft) commitSkyFov(fovDraft, false);
+    for (const editor of fovEditors) endFovEdit(editor, false);
+    if (zoomTransition) {
+      zoomTransition = null;
+      dirty = true;
+    }
+    const current = selectedSkyFov();
+    const next = stepSkyFov(current, direction);
+    if (next !== current) {
+      releasePairFocus();
+      setSkyFov(next);
+    }
+  }
+  for (const button of zoomButtons) {
+    button.addEventListener('click', () => zoomSky(button.dataset.skyZoom === 'in' ? 'in' : 'out'));
+  }
+  // Accumulate small trackpad deltas into one step, while a mouse notch can zoom immediately.
+  let wheelDistance = 0;
+  let lastWheelAt = 0;
+  let lastWheelRuler: RulerHit | null = null;
+  skyStage.addEventListener('wheel', (event) => {
+    const deltaMode = event.deltaMode;
+    if (event.ctrlKey || event.metaKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+    event.preventDefault();
+    const hit = event.target === skyCanvas ? rulerAt(event) : null;
+    if (wheelRuler && !sameRuler(wheelRuler, hit)) {
+      wheelRuler = null;
+      updateRuler();
+    }
+    const unit = deltaMode === WheelEvent.DOM_DELTA_LINE ? 20 : deltaMode === WheelEvent.DOM_DELTA_PAGE ? 60 : 1;
+    const distance = event.deltaY * unit;
+    if (event.timeStamp - lastWheelAt > 180 || wheelDistance * distance < 0 || !sameRuler(lastWheelRuler, hit)) wheelDistance = 0;
+    lastWheelAt = event.timeStamp;
+    lastWheelRuler = hit;
+    wheelDistance += distance;
+    if (Math.abs(wheelDistance) < 50) return;
+    if (hit) {
+      const step = Math.min(5, visibleSkyFov(performance.now()) / 10) * -Math.sign(wheelDistance);
+      wheelRuler = hit;
+      updateRuler();
+      aimFreely((aim) => hit.axis === 'azimuth'
+        ? moveSkyAim(aim, step, 0)
+        : moveSkyAim(aim, 0, step / effectiveExaggeration()));
+    } else {
+      zoomSky(wheelDistance < 0 ? 'in' : 'out');
+    }
+    wheelDistance = 0;
+  }, { passive: false });
+  for (const button of focusButtons) {
     button.addEventListener('click', () => {
-      state.lookMode = button.dataset.look as LookMode;
+      const mode = button.dataset.focus as FocusMode;
+      if (mode === state.focus?.mode) return;
+      const now = performance.now();
+      const fromFov = visibleSkyFov(now);
+      if (mode === 'both') zoomTransition = null;
+      else releasePairFocus();
+      const sky = engine.skyAt(state.site.id, state.tMs);
+      const framing = skyFraming(sideBySide(), now);
+      const aimAt = (scene: SkyState) => mode === 'both' ? frameSkyPair(scene, framing).aim : scene[mode];
+      const fromA = state.aim;
+      const fromB = state.compare ? state.aimB : fromA;
+      let duration = focusDurationMs(fromA, aimAt(sky));
+      if (state.compare && !reducedMotion) {
+        const skyB = engine.skyAt(state.compare.site.id, scenarioBTime(state.compare));
+        duration = Math.max(duration, focusDurationMs(fromB, aimAt(skyB)));
+      }
+      state.focus = {
+        mode,
+        autoFov: mode === 'both' ? fromFov : undefined,
+        transition: reducedMotion ? undefined : { startedAt: now, duration, fromA, fromB, fromFov },
+      };
       invalidate();
     });
   }
-  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-range]')) {
-    button.addEventListener('click', () => {
-      state.range = button.dataset.range as RangeChoice;
-      state.rangeStartMs = Math.min(Math.max(state.tMs - rangeSpan() * 0.08, startMs), endMs - rangeSpan());
+  for (const select of rangeSelects) {
+    select.addEventListener('change', () => {
+      state.range = select.value as RangeChoice;
+      centerRange();
       invalidate();
     });
   }
@@ -818,73 +1242,120 @@ function start({ engine, subSolarPoint }: AppData): void {
   compareToggle.addEventListener('click', () => {
     if (state.compare && !state.compare.sameSite) {
       setCompare(null);
-      announce('Comparison closed');
+      announce(t('Comparison closed'));
       return;
     }
-    const rival = resolveSite(state.site.id === DEFAULT_RIVAL ? DEFAULT_SITE : DEFAULT_RIVAL);
-    setCompare({ site: rival, offsetMs: 0, sameSite: false });
-    announce(`Comparing ${state.site.name} with ${rival.name}`);
+    const rival = resolveSite(state.site.id === DEFAULT_RIVAL ? FEATURED_SITE : DEFAULT_RIVAL);
+    setCompare({ site: rival, delay: null, sameSite: false });
+    announce(t('Comparing {site} with {rival}', { site: state.site.name, rival: rival.name }));
+  });
+  closeComparison.addEventListener('click', () => {
+    setCompare(null);
+    compareToggle.focus();
+    announce(t('Comparison closed'));
   });
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-delay]')) {
     button.addEventListener('click', () => {
-      const offsetMs = DELAY_MS[button.dataset.delay as Delay];
-      if (state.compare?.sameSite && state.compare.offsetMs === offsetMs) {
+      const delay = button.dataset.delay as Delay;
+      if (state.compare?.sameSite && state.compare.delay === delay) {
         setCompare(null);
-        announce('Delay comparison closed');
+        announce(t('Delay comparison closed'));
         return;
       }
-      setCompare({ site: state.site, offsetMs, sameSite: true });
+      setCompare({ site: state.site, delay, sameSite: true });
       announce(
-        state.tMs + offsetMs > endMs
-          ? `The delayed landing is past the end of the data, ${formatUtcDate(endMs)}`
-          : `Comparing ${state.site.name} now and ${button.textContent} later`,
+        state.tMs + delayOffset(state.tMs, delay, zone) > endMs
+          ? t('The delayed landing is past the end of the data, {date}', { date: dateText(endMs) })
+          : t('Comparing {site} now and {delay} later', { site: state.site.name, delay: button.textContent!.trim().slice(1) }),
       );
     });
   }
   siteBSelect.addEventListener('change', () => {
     if (!state.compare) return;
     const site = resolveSite(siteBSelect.value);
-    setCompare({ site, offsetMs: state.compare.offsetMs, sameSite: false });
-    announce(`Scenario B is now ${site.name}`);
+    setCompare({ site, delay: state.compare.delay, sameSite: false });
+    announce(t('Scenario B is now {site}', { site: site.name }));
   });
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-mission]')) {
     button.addEventListener('click', () => {
       state.mission = button.dataset.mission as MissionLength;
-      syncUrl();
       invalidate();
     });
   }
 
   // Look around: drag the sky, or use the arrow keys while it has focus.
-  let dragX: number | null = null;
-  const degreesPerPixel = () => 1 / pixelsPerDegree({ width: skySize.width, height: 1, lookAzDeg: 0, hFovDeg: horizontalFov(), horizonY: 0, exaggeration: 1 });
+  function aimFreely(move: (aim: SkyAim) => SkyAim): void {
+    releasePairFocus();
+    state.focus = null;
+    state.aim = move(state.aim);
+    state.aimB = move(state.aimB);
+    invalidate();
+  }
+
   skyCanvas.addEventListener('pointerdown', (event) => {
-    dragX = event.clientX;
+    if (event.button !== 0 || !event.isPrimary) return;
+    const hit = rulerAt(event);
+    skyDrag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, ruler: hit };
+    wheelRuler = null;
+    hoveredRuler = hit;
+    updateRuler();
     skyCanvas.setPointerCapture(event.pointerId);
   });
+  function trackSkyPointer(event: PointerEvent): void {
+    if (event.pointerType === 'touch') return;
+    skyPointer = { x: event.clientX, y: event.clientY };
+    if (settings.display.cursorReadout) dirty = true;
+  }
+  skyCanvas.addEventListener('pointerenter', trackSkyPointer);
   skyCanvas.addEventListener('pointermove', (event) => {
-    if (dragX === null) return;
-    const dx = event.clientX - dragX;
-    if (Math.abs(dx) < 2 && state.lookMode !== 'manual') return;
-    state.lookMode = 'manual';
-    state.lookAz = wrap360(state.lookAz - dx * degreesPerPixel());
-    dragX = event.clientX;
-    invalidate();
+    trackSkyPointer(event);
+    if (!skyDrag) {
+      const hit = event.pointerType === 'mouse' ? rulerAt(event) : null;
+      if (sameRuler(hit, hoveredRuler) && (!wheelRuler || sameRuler(hit, wheelRuler))) return;
+      hoveredRuler = hit;
+      if (!sameRuler(wheelRuler, hit)) wheelRuler = null;
+      updateRuler();
+      return;
+    }
+    if (skyDrag.pointerId !== event.pointerId) return;
+    const dx = skyDrag.ruler?.axis === 'elevation' ? 0 : event.clientX - skyDrag.x;
+    const dy = skyDrag.ruler?.axis === 'azimuth' ? 0 : event.clientY - skyDrag.y;
+    if (!dx && !dy) return;
+    if (Math.hypot(dx, dy) < 2 && state.focus) return;
+    const framing = skyFraming();
+    if (framing.width <= 0) return;
+    aimFreely((aim) => dragSkyAim(aim, dx, dy, framing));
+    skyDrag.x = event.clientX;
+    skyDrag.y = event.clientY;
   });
-  const endDrag = () => {
-    dragX = null;
+  skyCanvas.addEventListener('pointerleave', () => {
+    skyPointer = undefined;
+    hoveredRuler = wheelRuler = null;
+    updateRuler();
+  });
+  const endDrag = (event: PointerEvent) => {
+    if (skyDrag?.pointerId !== event.pointerId) return;
+    skyDrag = null;
+    hoveredRuler = event.type === 'pointerup' && event.pointerType === 'mouse' ? rulerAt(event) : null;
+    updateRuler();
   };
   skyCanvas.addEventListener('pointerup', endDrag);
   skyCanvas.addEventListener('pointercancel', endDrag);
+  skyCanvas.addEventListener('lostpointercapture', endDrag);
   skyCanvas.addEventListener('keydown', (event) => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    const step = Math.min(5, visibleSkyFov(performance.now()) / 10);
+    const elevationStep = step / effectiveExaggeration();
+    const steps: Record<string, [number, number]> = {
+      ArrowLeft: [-step, 0], ArrowRight: [step, 0],
+      ArrowUp: [0, elevationStep], ArrowDown: [0, -elevationStep],
+    };
+    const delta = steps[event.key];
+    if (!delta) return;
     event.preventDefault();
-    state.lookMode = 'manual';
-    state.lookAz = wrap360(state.lookAz + (event.key === 'ArrowRight' ? 5 : -5));
-    invalidate();
+    aimFreely((aim) => moveSkyAim(aim, ...delta));
   });
 
-  // Scrub the timeline: drag, or arrow keys (1 hour), Shift+arrow (1 day), Page Up/Down (1 lunar cycle).
+  // Scrub by elapsed hours, civil days, or a lunar cycle.
   let scrubbing = false;
   const scrubTo = (clientX: number) => {
     const box = timelineCanvas.getBoundingClientRect();
@@ -904,21 +1375,37 @@ function start({ engine, subSolarPoint }: AppData): void {
   timelineCanvas.addEventListener('pointerup', endScrub);
   timelineCanvas.addEventListener('pointercancel', endScrub);
   timelineCanvas.addEventListener('keydown', (event) => {
-    const steps: Record<string, number> = {
-      ArrowLeft: event.shiftKey ? -DAY : -HOUR,
-      ArrowRight: event.shiftKey ? DAY : HOUR,
-      PageDown: -LUNAR_CYCLE_MS,
-      PageUp: LUNAR_CYCLE_MS,
-      Home: startMs - state.tMs,
-      End: endMs - state.tMs,
+    const shiftDay = (direction: number) => event.shiftKey ? zone.addDays(state.tMs, direction) : state.tMs + direction * HOUR;
+    const destinations: Record<string, () => number> = {
+      ArrowLeft: () => shiftDay(-1),
+      ArrowRight: () => shiftDay(1),
+      PageDown: () => state.tMs - LUNAR_CYCLE_MS,
+      PageUp: () => state.tMs + LUNAR_CYCLE_MS,
+      Home: () => startMs,
+      End: () => endMs,
     };
-    const step = steps[event.key];
-    if (step === undefined) return;
+    const destination = destinations[event.key];
+    if (!destination) return;
     event.preventDefault();
-    setTime(state.tMs + step);
+    setTime(destination());
   });
 
-  el('about-coverage').textContent = `${formatUtcDate(startMs)} to ${formatUtcDate(endMs)}`;
+  function updateTimeZoneLabels(): void {
+    const name = timeZoneName(zone.id);
+    el('when-label').textContent = t('Date and time ({zone})', { zone: name });
+    whenInput.min = toInputValue(startMs, true, zone);
+    whenInput.max = toInputValue(endMs, true, zone);
+    el('about-time-zone').textContent = t('The reference time zone is {zone}.', { zone: name });
+    el('about-coverage').textContent = t('Data covers {start} to {end}', { start: dateTimeText(startMs), end: dateTimeText(endMs) });
+  }
+  updateTimeZoneLabels();
+  onLanguageChange(() => {
+    updateTimeZoneLabels();
+    sizeGlobeLegend();
+    timelineKey = '';
+    pickedNote = '';
+    invalidate();
+  });
   document.fonts?.ready.then(() => {
     timelineKey = '';
     invalidate();
@@ -927,7 +1414,7 @@ function start({ engine, subSolarPoint }: AppData): void {
   // Prepare the other sites in small pieces while the page is idle, so switching is instant.
   const pending: Array<[string, Body]> = registry
     .all()
-    .filter((s) => s.id !== DEFAULT_SITE)
+    .filter((s) => s.id !== state.site.id && !cache.has(s.id))
     .flatMap((s) => [
       [s.id, 'sun'],
       [s.id, 'earth'],
@@ -954,15 +1441,13 @@ function start({ engine, subSolarPoint }: AppData): void {
     // frames, as real animation does; drawing hundreds of frames in one go makes the canvas
     // backend stall on its own queue and reports pauses that never happen in use.
     benchmark: async (frames = 600) => {
-      const wasPlaying = state.playing;
       const startedAt = state.tMs;
       const realLastFrame = lastFrame;
-      state.playing = true;
       let total = 0;
       let worst = 0;
       for (let i = 0; i < frames; i++) {
         const t0 = performance.now();
-        frame(lastFrame + 1000 / 60);
+        frame(lastFrame + 1000 / 60, true);
         const ms = performance.now() - t0;
         total += ms;
         if (i > 5) worst = Math.max(worst, ms);
@@ -972,7 +1457,6 @@ function start({ engine, subSolarPoint }: AppData): void {
           channel.port2.postMessage(0);
         });
       }
-      state.playing = wasPlaying;
       state.tMs = startedAt;
       lastFrame = realLastFrame;
       invalidate();
@@ -980,16 +1464,61 @@ function start({ engine, subSolarPoint }: AppData): void {
     },
   });
 
-  requestAnimationFrame(loop);
+  frame(performance.now());
+  return () => {
+    mountTour(app);
+    requestAnimationFrame(loop);
+  };
 }
 
-loadAppData()
-  .then(start)
-  .catch((error: unknown) => {
+const STARTUP_KEY = 'lunar-compass.startup-complete';
+const MIN_STARTUP_MS = 2000;
+
+async function boot(): Promise<void> {
+  const app = el('app');
+  const splash = el('app-loading');
+  const pageReady = document.readyState === 'complete'
+    ? Promise.resolve() : new Promise<void>((resolve) => window.addEventListener('load', () => resolve(), { once: true }));
+  try {
+    initializeLanguage();
+    restoreAppearance();
+    const [data] = await Promise.all([
+      loadAppData(),
+      pageReady,
+      document.fonts.load('400 13px "Sora Variable"', 'Lunar Compass — Início da missão'),
+    ]);
+    if (document.documentElement.hasAttribute('data-startup-error')) throw new Error('A required page asset failed to load');
+    const activate = start(data);
+    await document.fonts.ready;
+
+    let completedBefore = false;
+    try {
+      completedBefore = localStorage.getItem(STARTUP_KEY) === 'true';
+    } catch {
+      // A browser with storage disabled uses the first-visit behavior.
+    }
+    if (!completedBefore || downloadedAppData()) {
+      const started = performance.getEntriesByName('lunar-compass-startup', 'mark')[0]?.startTime ?? 0;
+      const remaining = MIN_STARTUP_MS - (performance.now() - started);
+      if (remaining > 0) await new Promise<void>((resolve) => setTimeout(resolve, remaining));
+    }
+
+    app.inert = false;
+    app.removeAttribute('aria-busy');
+    splash.hidden = true;
+    activate();
+    try {
+      localStorage.setItem(STARTUP_KEY, 'true');
+    } catch {
+      // The application can still run without persistent storage.
+    }
+  } catch (error) {
     console.error(error);
-    const box = document.createElement('div');
-    box.className = 'load-error';
-    box.setAttribute('role', 'alert');
-    box.textContent = 'Lunar Compass could not load its data files. Check the connection and reload the page.';
-    document.getElementById('app')?.append(box);
-  });
+    app.inert = true;
+    app.setAttribute('aria-busy', 'true');
+    splash.hidden = false;
+    document.documentElement.setAttribute('data-startup-error', '');
+  }
+}
+
+void boot();

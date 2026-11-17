@@ -5,10 +5,8 @@ import type { Ephemeris, SiteData, TimeWindow } from '../../src/engine/types';
 import { createWindowCache } from '../../src/app/windowCache';
 import {
   createSiteRegistry,
-  decodeLink,
   delayedStart,
   diffRows,
-  encodeLink,
   headline,
   missionDays,
   summarizeFromWindows,
@@ -151,28 +149,6 @@ describe('delayedStart', () => {
 
   it('stops at the end of the data and reports it', () => {
     expect(delayedStart(998 * DAY, 'week', 1000 * DAY)).toEqual({ startMs: 1000 * DAY, pastEnd: true });
-  });
-});
-
-describe('scenario links', () => {
-  const registry = createSiteRegistry([fakeSite('a'), fakeSite('b')]);
-  const t = Date.UTC(2026, 10, 15, 11, 15);
-
-  it('writes a single scenario as site and time', () => {
-    expect(encodeLink({ site: fakeSite('a'), tMs: t, compare: null, mission: '14' })).toBe('site=a&t=2026-11-15T11%3A15');
-  });
-
-  it('round-trips a comparison with a second site, a delay and a mission length', () => {
-    const query = encodeLink({ site: fakeSite('a'), tMs: t, compare: { site: fakeSite('b'), offsetMs: 7 * DAY }, mission: '7' });
-    expect(decodeLink(query, registry)).toEqual({ site: registry.resolve('a'), tMs: t, compare: { site: registry.resolve('b'), offsetMs: 7 * DAY }, mission: '7' });
-  });
-
-  it('ignores an unknown site and a malformed time', () => {
-    expect(decodeLink('site=nope&t=garbage', registry)).toEqual({ site: undefined, tMs: null, compare: null, mission: '14' });
-  });
-
-  it('drops the comparison when its site is unknown', () => {
-    expect(decodeLink('site=a&vs=nope&dt=60', registry).compare).toBeNull();
   });
 });
 
