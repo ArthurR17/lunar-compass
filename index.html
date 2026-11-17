@@ -303,8 +303,7 @@
                 <form id="report-form" class="report-form">
                   <section class="report-context" aria-labelledby="report-context-heading">
                     <h3 id="report-context-heading">Simulation snapshot</h3>
-                    <p id="report-sites"></p>
-                    <p id="report-time"></p>
+                    <div id="report-scenarios" class="report-scenarios"></div>
                     <button type="button" id="report-refresh">Capture again</button>
                     <label class="check-option"><input id="report-compare" type="checkbox" checked> Include scenario B and differences</label>
                   </section>
@@ -416,6 +415,10 @@
               <div id="globe-pins" class="globe-pins"></div>
             </div>
             <div class="picker-side">
+              <div class="globe-legend">
+                <p id="globe-note" class="globe-note"></p>
+                <div id="globe-note-sizing" aria-hidden="true"></div>
+              </div>
               <form id="point-form" class="point-form" novalidate aria-labelledby="point-title">
                 <p id="point-title" class="point-title">Any point on the Moon</p>
                 <label class="field">
@@ -428,12 +431,8 @@
                 </label>
                 <button type="submit">Show this point</button>
                 <p id="point-error" class="point-error" role="alert"></p>
+                <p id="terrain-status" class="terrain-status" hidden></p>
               </form>
-              <p id="terrain-status" class="terrain-status" hidden></p>
-              <div class="globe-legend">
-                <p id="globe-note" class="globe-note"></p>
-                <div id="globe-note-sizing" aria-hidden="true"></div>
-              </div>
               <div id="site-list" class="site-list" role="radiogroup" aria-labelledby="sites-heading"></div>
             </div>
           </div>
@@ -584,8 +583,16 @@
               </div>
               <p id="cmp-headline" class="cmp-headline"></p>
               <div class="compare-scenarios">
-                <p id="cmp-site-a"></p>
-                <p id="cmp-site-b"></p>
+                <div class="compare-scenario">
+                  <span class="band-letter">A</span>
+                  <p id="cmp-site-a" class="compare-site"></p>
+                  <p id="cmp-landing-a" class="compare-landing"></p>
+                </div>
+                <div class="compare-scenario">
+                  <span class="band-letter">B</span>
+                  <p id="cmp-site-b" class="compare-site"></p>
+                  <p id="cmp-landing-b" class="compare-landing"></p>
+                </div>
               </div>
               <table class="cmp-table">
                 <thead>
@@ -623,6 +630,15 @@
           </div>
         </section>
       </div>
+      <dialog id="why-dialog" class="guide-dialog why-dialog" aria-labelledby="why-dialog-heading">
+        <div class="why-dialog-header">
+          <h2 id="why-dialog-heading">Why? notes</h2>
+          <form method="dialog">
+            <button type="submit" class="panel-close close-icon" aria-label="Close" autofocus></button>
+          </form>
+        </div>
+        <div id="why-dialog-content"></div>
+      </dialog>
       <dialog id="workspace-reset-dialog" class="workspace-reset-dialog" aria-labelledby="workspace-reset-heading" aria-describedby="workspace-reset-description">
         <form method="dialog">
           <h2 id="workspace-reset-heading">Restore defaults?</h2>

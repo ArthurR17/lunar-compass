@@ -57,13 +57,17 @@ export function buildReport(snapshot: ReportSnapshot, options: ReportOptions) {
     tables.push({ key, title: t(title), columns, rows });
   };
   const has = (section: ReportSection) => options.sections.includes(section);
-  const times: Column[] = [['evaluatedAtUtc', 'Evaluated time', 'time'], ['requestedAtUtc', 'Requested time', 'time']];
+  const times: Column[] = [
+    ['evaluatedAtUtc', 'Observation time', 'time'], ['requestedAtUtc', 'Requested time', 'time'],
+    ['landingAtUtc', 'Fixed landing time', 'time'],
+  ];
 
   add('context', 'Scenario and landing site', [
     scenarioColumn, ['site', 'Landing site'], ['siteId', 'Site ID'], ['coordinates', 'Coordinates'], ['latitudeDeg', 'Latitude (°)'],
     ['eastLongitudeDeg', 'East longitude (°)'], ['coordinateMeaning', 'What the coordinate stands for'], ['elevationM', 'Site elevation (m)'], ...times,
-  ], scenarios.map(({ key, site, sky, requestedAtMs, coordinates, terrainNote }) =>
-    [key, site.name, site.id, coordinates ?? null, site.latDeg, site.lonDeg, terrainNote ?? null, site.elevationM, iso(sky.tMs), iso(requestedAtMs)]));
+  ], scenarios.map(({ key, site, sky, requestedAtMs, coordinates, terrainNote, landingMs }) =>
+    [key, site.name, site.id, coordinates ?? null, site.latDeg, site.lonDeg, terrainNote ?? null, site.elevationM,
+      iso(sky.tMs), iso(requestedAtMs), landingMs === undefined ? null : iso(landingMs)]));
 
   if (has('sky')) {
     add('sky', 'Sun and Earth readings', [
@@ -177,7 +181,15 @@ function printableReport(report: Report): string {
     if (key === 'body') return t(cell === 'sun' ? 'Sun' : 'Earth');
     return cell;
   };
-  const cards = report.tables.map((table) => `
+  const context = report.tables.find(({ key }) => key === 'context')!;
+  const scenarios = context.rows.map((row) => `
+    <div class="scenario"><h3>${escapeHtml(String(row[0]))} · ${escapeHtml(String(row[1]))}</h3><dl>
+      ${context.columns.map((column, index) => {
+        const cell = row[index];
+        return index < 2 || cell === null ? '' : `<div><dt>${escapeHtml(t(column[1]))}</dt><dd>${escapeHtml(format(cell, column))}</dd></div>`;
+      }).join('')}
+    </dl></div>`).join('');
+  const cards = report.tables.filter(({ key }) => key !== 'context').map((table) => `
     <section><h2>${escapeHtml(table.title)}</h2>${table.rows.length ? `
       <div class="table-wrap"><table><thead><tr>${table.columns.map(([, label]) => `<th scope="col">${escapeHtml(t(label))}</th>`).join('')}</tr></thead>
       <tbody>${table.rows.map((row) => `<tr>${row.map((cell, i) => `<td>${escapeHtml(format(cell, table.columns[i]))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
@@ -195,6 +207,12 @@ header p{margin:4px 0;color:#37556a}
 .brand{font-size:.85em;font-weight:700;letter-spacing:.07em}
 h1{font-size:clamp(25px,4vw,42px);line-height:1.1;margin:8px 0 12px;overflow-wrap:anywhere}
 h2{font-size:18px;margin:24px 0 8px;break-after:avoid}
+.scenarios{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.scenario{min-width:0;padding:10px;border:1px solid #b8cad8;break-inside:avoid}
+.scenario h3{margin:0 0 6px;color:#214e70;font-size:1.05em;overflow-wrap:anywhere}
+dl{display:grid;gap:4px;margin:0}
+dl div{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px;overflow-wrap:anywhere}
+dt{color:#37556a}dd{margin:0}
 .table-wrap{overflow:auto}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 th,td{padding:8px 9px;text-align:start;vertical-align:top;border-bottom:1px solid #dce5eb;overflow-wrap:anywhere}
@@ -206,6 +224,7 @@ footer{margin-top:26px;border-top:1px solid #b8cad8;padding-top:10px;color:#3755
 <header><p class="brand">LUNAR COMPASS · ${version}</p><h1>${escapeHtml(report.title)}</h1>
 <p>${escapeHtml(report.site)} · ${escapeHtml(formatDateTime(Date.parse(report.simulationTime), true, report.zone))}</p>
 <p>${escapeHtml(t('Reference time zone'))} · ${escapeHtml(report.zone.id)}${report.mission ? ` · ${escapeHtml(t(report.mission === 'cycle' ? '1 lunar cycle' : report.mission === '7' ? '7 days' : '14 days'))}` : ''}</p></header>
+<section><h2>${escapeHtml(context.title)}</h2><div class="scenarios">${scenarios}</div></section>
 ${cards}<footer>${escapeHtml(t('Exported at {time}', { time: formatDateTime(Date.parse(report.generatedAt), true, report.zone) }))}</footer>
 </main></html>`;
 }

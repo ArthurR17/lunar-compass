@@ -227,6 +227,15 @@ describe('report with a custom point and a fixed landing', () => {
     const data = JSON.parse(serializeReport(buildReport(snapshot, { title: '', includeComparison: true, mission: '7', sections: ['planning'] }), 'json').content);
     expect(data.sections.planning[0]).toMatchObject({ startUtc: new Date(landing).toISOString(), sunlightHours: 20, earthVisibleHours: 168 });
   });
+
+  it('exports observation and fixed landing separately even without the planning section', () => {
+    const data = JSON.parse(serializeReport(buildReport(snapshot, { title: '', includeComparison: true, mission: '7', sections: [] }), 'json').content);
+    expect(data.sections.context).toHaveLength(2);
+    expect(data.sections.context[0]).toMatchObject({
+      evaluatedAtUtc: new Date(shown).toISOString(),
+      landingAtUtc: new Date(landing).toISOString(),
+    });
+  });
 });
 
 describe('window cache with changing sites', () => {

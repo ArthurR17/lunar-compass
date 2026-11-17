@@ -114,15 +114,18 @@ export function screenToAz(x: number, view: SkyViewport): number {
 /** Center both discs and keep their projected bounds within the central 76% of the view. */
 export function frameSkyPair({ sun, earth }: SkyPair, frame: Omit<SkyFraming, 'hFovDeg'>) {
   const offset = wrapDeg180(earth.azDeg - sun.azDeg);
-  const sunWidth = sun.angularRadiusDeg * frame.exaggeration;
-  const earthWidth = earth.angularRadiusDeg * frame.exaggeration;
+  const discScale = frame.discScale ?? frame.exaggeration;
+  const sunWidth = sun.angularRadiusDeg * discScale;
+  const earthWidth = earth.angularRadiusDeg * discScale;
   const left = Math.min(-sunWidth, offset - earthWidth);
   const right = Math.max(sunWidth, offset + earthWidth);
-  const bottom = Math.min(sun.elDeg - sun.angularRadiusDeg, earth.elDeg - earth.angularRadiusDeg);
-  const top = Math.max(sun.elDeg + sun.angularRadiusDeg, earth.elDeg + earth.angularRadiusDeg);
-  const verticalSpan = (top - bottom) * frame.exaggeration * frame.width / Math.max(1, frame.height);
+  const sunCenter = sun.elDeg * frame.exaggeration;
+  const earthCenter = earth.elDeg * frame.exaggeration;
+  const bottom = Math.min(sunCenter - sunWidth, earthCenter - earthWidth);
+  const top = Math.max(sunCenter + sunWidth, earthCenter + earthWidth);
+  const verticalSpan = (top - bottom) * frame.width / Math.max(1, frame.height);
   return {
-    aim: { azDeg: wrap360(sun.azDeg + (left + right) / 2), elDeg: (bottom + top) / 2 },
+    aim: { azDeg: wrap360(sun.azDeg + (left + right) / 2), elDeg: (bottom + top) / (2 * frame.exaggeration) },
     fovDeg: clampSkyFov(Math.max(20, Math.max(right - left, verticalSpan) / 0.76)),
   };
 }

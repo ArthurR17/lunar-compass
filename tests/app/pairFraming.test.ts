@@ -37,4 +37,22 @@ describe('automatic Sun and Earth framing', () => {
     expect(separated.fovDeg).toBeGreaterThan(close.fovDeg);
     expect(separated.aim.azDeg).toBeCloseTo(8.25);
   });
+
+  it('frames the drawn discs when the elevation scale is reduced independently', () => {
+    const wide = { width: 720, height: 185, exaggeration: 1, discScale: 3 };
+    const pair = {
+      sun: { azDeg: 355, elDeg: 43, angularRadiusDeg: 0.25 },
+      earth: { azDeg: 8, elDeg: 55, angularRadiusDeg: 1 },
+    };
+    const { aim, fovDeg } = frameSkyPair(pair, wide);
+    const view = aimSkyViewport({ ...wide, hFovDeg: fovDeg }, aim);
+    for (const body of Object.values(pair)) {
+      const { x, y } = skyToScreen(body.azDeg, body.elDeg, view);
+      const radius = body.angularRadiusDeg * wide.discScale * wide.width / fovDeg;
+      expect(x - radius).toBeGreaterThanOrEqual(wide.width * 0.119);
+      expect(x + radius).toBeLessThanOrEqual(wide.width * 0.881);
+      expect(y - radius).toBeGreaterThanOrEqual(wide.height * 0.119);
+      expect(y + radius).toBeLessThanOrEqual(wide.height * 0.881);
+    }
+  });
 });

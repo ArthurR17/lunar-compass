@@ -2,9 +2,9 @@ import { pt } from './messages.pt';
 
 export type Language = 'en' | 'pt-BR';
 const STORAGE_KEY = 'lunar-compass.language';
-const DEFAULT_LANGUAGE: Language = 'en';
 const listeners = new Set<() => void>();
-let language: Language = DEFAULT_LANGUAGE;
+let language: Language = 'en';
+let defaultLanguage: Language = 'en';
 let updateMarkup = () => {};
 
 export function getLanguage(): Language {
@@ -12,7 +12,7 @@ export function getLanguage(): Language {
 }
 
 export function getDefaultLanguage(): Language {
-  return DEFAULT_LANGUAGE;
+  return defaultLanguage;
 }
 
 export function t(message: string, values?: Record<string, string | number>): string {
@@ -61,9 +61,11 @@ export function initializeLanguage(): void {
   try {
     saved = localStorage.getItem(STORAGE_KEY);
   } catch {
-    // Use English if storage is unavailable.
+    // Use the browser's preference if storage is unavailable.
   }
-  setLanguage(saved === 'en' || saved === 'pt-BR' ? saved : DEFAULT_LANGUAGE);
+  const browserLanguages = [navigator.language, ...navigator.languages];
+  defaultLanguage = browserLanguages.some((tag) => /^pt-br(?:-|$)/i.test(tag)) ? 'pt-BR' : 'en';
+  setLanguage(saved === 'en' || saved === 'pt-BR' ? saved : defaultLanguage);
   window.addEventListener('storage', (event) => {
     if (event.key === STORAGE_KEY && (event.newValue === 'en' || event.newValue === 'pt-BR') && event.newValue !== language) {
       setLanguage(event.newValue);

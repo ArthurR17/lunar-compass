@@ -253,6 +253,8 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     cmpNote: el('cmp-note'),
     cmpSiteA: el('cmp-site-a'),
     cmpSiteB: el('cmp-site-b'),
+    cmpLandingA: el('cmp-landing-a'),
+    cmpLandingB: el('cmp-landing-b'),
   };
   const baseTimeline = document.createElement('canvas');
 
@@ -638,8 +640,10 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     setText(bandLines[0][1], `${landingA} · ${shown}${badge(state.site)}`);
     setText(bandLines[1][0], compare.site.name);
     setText(bandLines[1][1], `${landingB} · ${shown}${badge(compare.site)}`);
-    setText(text.cmpSiteA, `A · ${state.site.name} · ${landingA}${badge(state.site)}`);
-    setText(text.cmpSiteB, `B · ${compare.site.name} · ${landingB}${badge(compare.site)}`);
+    setText(text.cmpSiteA, state.site.name);
+    setText(text.cmpSiteB, compare.site.name);
+    setText(text.cmpLandingA, `${landingA}${badge(state.site)}`);
+    setText(text.cmpLandingB, `${landingB}${badge(compare.site)}`);
     setLandingButton.disabled = state.tMs === compare.landingMs;
   }
 
@@ -1176,10 +1180,29 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   const whyToggle = el<HTMLButtonElement>('why-toggle');
   const whyNotes = el<HTMLElement>('why-notes');
   const whyList = el<HTMLElement>('why-notes-list');
-  function renderWhyNotes(): void {
+  const whyDialog = el<HTMLDialogElement>('why-dialog');
+  const whyDialogContent = el('why-dialog-content');
+  const mobileExplorer = () => app.hasAttribute('data-mobile-workspace');
+  function placeWhyNotes(): void {
+    if (mobileExplorer()) {
+      whyDialogContent.append(whyList);
+      whyNotes.hidden = true;
+      whyToggle.removeAttribute('aria-pressed');
+      whyToggle.setAttribute('aria-haspopup', 'dialog');
+      whyToggle.setAttribute('aria-controls', 'why-dialog');
+      return;
+    }
+    if (whyDialog.open) whyDialog.close();
+    whyNotes.append(whyList);
     const on = readWhyNotes(storage);
+    whyToggle.removeAttribute('aria-haspopup');
+    whyToggle.setAttribute('aria-controls', 'why-notes');
     whyToggle.setAttribute('aria-pressed', String(on));
     whyNotes.hidden = !on;
+  }
+
+  function renderWhyNotes(): void {
+    placeWhyNotes();
     // Each note is a question that opens to its answer, so the notes never hide much of the sky.
     // Only the first one starts open; opened notes stay open across language changes.
     const opened = new Set([...whyList.querySelectorAll<HTMLDetailsElement>('details[open]')].map((d) => d.dataset.note));
@@ -1188,6 +1211,7 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
       const card = document.createElement('details');
       card.className = 'why-note';
       card.dataset.note = note.key;
+      card.name = 'explorer-notes';
       card.open = firstRender ? index === 0 : opened.has(note.key);
       const heading = document.createElement('summary');
       heading.textContent = t(note.title);
@@ -1198,6 +1222,10 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     }));
   }
   whyToggle.addEventListener('click', () => {
+    if (mobileExplorer()) {
+      whyDialog.showModal();
+      return;
+    }
     const on = !readWhyNotes(storage);
     writeWhyNotes(storage, on);
     renderWhyNotes();
@@ -1208,6 +1236,7 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   });
   onLanguageChange(renderWhyNotes);
   renderWhyNotes();
+  new MutationObserver(placeWhyNotes).observe(app, { attributes: true, attributeFilter: ['data-mobile-workspace'] });
 
   // ----- controls -----
   const resetDialog = el<HTMLDialogElement>('workspace-reset-dialog');
@@ -1605,7 +1634,8 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   updateTimeZoneLabels();
   const savedCustomPoint = readCustomPoint(storage);
   if (savedCustomPoint) {
-    setCustomPoint(savedCustomPoint.latDeg, savedCustomPoint.lonDeg, { select: savedCustomPoint.selected });
+    // Restore the point to the picker and comparison options while starting at the first catalog site.
+    setCustomPoint(savedCustomPoint.latDeg, savedCustomPoint.lonDeg, { select: false });
   }
   onLanguageChange(() => {
     updateTimeZoneLabels();

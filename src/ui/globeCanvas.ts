@@ -37,6 +37,8 @@ export function drawGlobe(
   const sunZ = sun[0] * out[0] + sun[1] * out[1] + sun[2] * out[2];
 
   const panelRadius = sizePx / 2 - 2;
+  const [litR, litG, litB] = theme.globeLit;
+  const [darkR, darkG, darkB] = theme.globeDark;
   let o = 0;
   for (let j = 0; j < px; j++) {
     const y = (j + 0.5) / dpr;
@@ -57,8 +59,6 @@ export function drawGlobe(
       // Grazing light is the normal state at the poles, so lift the low end to keep it readable.
       const k = Math.pow(light, 0.55);
       const limb = theme.globeLimbFloor + (1 - theme.globeLimbFloor) * sz;
-      const [litR, litG, litB] = theme.globeLit;
-      const [darkR, darkG, darkB] = theme.globeDark;
       data[o] = (darkR + (litR - darkR) * k) * limb;
       data[o + 1] = (darkG + (litG - darkG) * k) * limb;
       data[o + 2] = (darkB + (litB - darkB) * k) * limb;

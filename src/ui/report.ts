@@ -18,16 +18,32 @@ export function mountReport(app: HTMLElement, capture: () => ReportSnapshot) {
   const mission = form.querySelector<HTMLSelectElement>('#report-mission')!;
   const compare = form.querySelector<HTMLInputElement>('#report-compare')!;
   const sections = [...form.querySelectorAll<HTMLInputElement>('[data-report-section]')];
-  const sites = form.querySelector<HTMLElement>('#report-sites')!;
-  const time = form.querySelector<HTMLElement>('#report-time')!;
+  const scenarioList = form.querySelector<HTMLElement>('#report-scenarios')!;
   const formatDescription = form.querySelector<HTMLElement>('#report-format-description')!;
   const status = form.querySelector<HTMLElement>('#report-status')!;
   let snapshot: ReportSnapshot;
 
   function updateContext(): void {
-    sites.textContent = snapshot.scenarios.map(({ key, site }) => `${snapshot.scenarios.length > 1 ? key + ' · ' : ''}${site.name}`).join(' / ');
-    time.textContent = formatDateTime(snapshot.scenarios[0].sky.tMs, true, snapshot.zone);
     compare.disabled = snapshot.scenarios.length < 2;
+    const included = compare.disabled || !compare.checked ? snapshot.scenarios.slice(0, 1) : snapshot.scenarios;
+    scenarioList.replaceChildren(...included.map(({ key, site, sky, landingMs, terrainNote }) => {
+      const scenario = document.createElement('section');
+      const heading = document.createElement('h4');
+      heading.textContent = snapshot.scenarios.length > 1 ? `${key} · ${site.name}` : site.name;
+      const details = document.createElement('dl');
+      const addDetail = (label: string, value: string) => {
+        const term = document.createElement('dt');
+        term.textContent = t(label);
+        const description = document.createElement('dd');
+        description.textContent = value;
+        details.append(term, description);
+      };
+      addDetail('Observation time', formatDateTime(sky.tMs, true, snapshot.zone));
+      if (landingMs !== undefined) addDetail('Fixed landing time', formatDateTime(landingMs, true, snapshot.zone));
+      if (site.kind === 'custom' && terrainNote) addDetail('Terrain', terrainNote);
+      scenario.append(heading, details);
+      return scenario;
+    }));
   }
 
   function refresh(): void {
@@ -42,6 +58,7 @@ export function mountReport(app: HTMLElement, capture: () => ReportSnapshot) {
   }
 
   form.addEventListener('change', () => { updateOptions(); status.textContent = ''; });
+  compare.addEventListener('change', updateContext);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const report = buildReport(snapshot, {

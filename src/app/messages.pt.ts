@@ -319,6 +319,8 @@ export const pt: Readonly<Record<string, string>> = {
   Item: 'Item',
   Description: 'Descrição',
   Terrain: 'Terreno',
+  'Observation time': 'Horário da observação',
+  'Fixed landing time': 'Horário fixo do pouso',
   'LRO LOLA elevation maps and the terrain profile for each landing site.': 'Mapas de elevação do LRO LOLA e perfil do terreno para cada local de pouso.',
   'Approximate terrain profile': 'Perfil de terreno aproximado',
   'Recorded terrain profile': 'Perfil de terreno registrado',
