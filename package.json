@@ -1,7 +1,7 @@
 {
   "name": "lunar-compass",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "description": "Lunar Compass — compare lunar south pole landing sites and dates (NASA Space Apps 2026)",
   "scripts": {
