@@ -10,6 +10,8 @@ export interface TerrainProgress {
 export interface TerrainClient {
   /** Horizon of a point in the south polar cap. Only the latest request is answered; older ones reject as superseded. */
   horizon(latDeg: number, lonDeg: number, onProgress: (p: TerrainProgress) => void): Promise<ComputedTerrain>;
+  /** Discard the pending result without throwing away the worker's cached terrain grid. */
+  cancel(): void;
 }
 
 /**
@@ -30,6 +32,12 @@ export function createTerrainClient(baseUrl: string): TerrainClient {
   let worker: Worker | null = null;
   let nextId = 0;
   let pending: { id: number; resolve: (t: ComputedTerrain) => void; reject: (e: Error) => void; onProgress: (p: TerrainProgress) => void } | null = null;
+
+  function cancel(): void {
+    const request = pending;
+    pending = null;
+    request?.reject(new SupersededError());
+  }
 
   function ensureWorker(): Worker {
     if (worker) return worker;
@@ -54,8 +62,9 @@ export function createTerrainClient(baseUrl: string): TerrainClient {
   }
 
   return {
+    cancel,
     horizon(latDeg, lonDeg, onProgress) {
-      pending?.reject(new SupersededError());
+      cancel();
       const id = ++nextId;
       const request: HorizonRequest = { id, latDeg, lonDeg, baseUrl };
       return new Promise<ComputedTerrain>((resolve, reject) => {

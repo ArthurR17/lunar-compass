@@ -361,7 +361,7 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     input.name = 'site';
     input.value = site.id;
     input.checked = site.id === state.site.id;
-    input.addEventListener('change', () => setSite(site));
+    input.addEventListener('change', () => selectSite(site));
     const name = document.createElement('span');
     name.className = 'site-name';
     name.textContent = site.name;
@@ -380,7 +380,7 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
       pin.setAttribute('aria-label', t('Select {site}', { site: site.name }));
     };
     translate();
-    pin.addEventListener('click', () => setSite(site));
+    pin.addEventListener('click', () => selectSite(site));
     // Hovering or focusing a pin names it in the note beside the globe.
     const describe = () => {
       pickedNote = pinNote(site);
@@ -405,6 +405,9 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   renderSites();
 
   function setSite(site: SiteData): void {
+    if (site.id !== CUSTOM_SITE_ID) {
+      cancelCustomTerrain();
+    }
     switchStartedAt = performance.now();
     const built = !cache.has(site.id);
     state.site = site;
@@ -429,6 +432,19 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   }
 
   // ----- custom point (stage 5) -----
+  function cancelCustomTerrain(): void {
+    terrain.cancel();
+    terrainNote = '';
+  }
+
+  function selectSite(site: SiteData): void {
+    if (site.id === CUSTOM_SITE_ID && !customTerrain && !terrainNote && hasTerrainCoverage(site.latDeg)) {
+      setCustomPoint(site.latDeg, site.lonDeg, { select: true });
+      return;
+    }
+    setSite(site);
+  }
+
   /** Put a (new version of the) custom point in the registry and refresh everything that depends on it. */
   function installCustomSite(site: SiteData): void {
     registry.add(site);
@@ -446,15 +462,13 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
    * inside the south polar cap the real horizon is then computed in a Web Worker and swapped in.
    */
   function setCustomPoint(latDeg: number, lonDeg: number, options: { select: boolean }): void {
+    cancelCustomTerrain();
     customTerrain = undefined;
     const flat = makeCustomSite(latDeg, lonDeg);
     installCustomSite(flat);
     if (options.select) setSite(flat);
     else writeCustomPoint(storage, { latDeg, lonDeg: flat.lonDeg, selected: state.site.id === CUSTOM_SITE_ID });
-    if (!hasTerrainCoverage(latDeg)) {
-      terrainNote = '';
-      return;
-    }
+    if (!hasTerrainCoverage(latDeg)) return;
     terrainNote = t('Preparing the terrain model for this point.');
     let announcedStage = '';
     terrain
