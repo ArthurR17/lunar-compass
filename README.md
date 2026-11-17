@@ -2,7 +2,7 @@
 
 See where the Sun and the Earth sit above the real terrain at lunar south pole landing sites, how long until sunset and Earthset, how two sites or two dates compare, and what changes if the mission slips.
 
-NASA Space Apps Challenge 2026, challenge "Lunar Landing Site Navigator". Created by the Azimoon team (Arthur Santos and Cauê Waitman). The only reference document is `docs/SOURCES.md` (data sources and credits).
+NASA Space Apps Challenge 2026, challenge "Lunar Landing Site Navigator". Created by the Azimoon team (Arthur Santos and Cauê Waitman). See [sources and credits](docs/SOURCES.md) for the scientific data and [the chronological interface report](docs/Relatorio-cronologico-Lunar-Compass-v2.pdf) for the design history through Interface_v2.
 
 ## What the app does
 - **Sky window.** The app opens at the first landing site and shows the terrain, Sun and Earth at the current time, updating at real-time speed. Change the time or speed to explore another moment. Drag to look around, use the wheel or the field-of-view editor to zoom, and focus on the Sun, the Earth or both.
@@ -10,13 +10,13 @@ NASA Space Apps Challenge 2026, challenge "Lunar Landing Site Navigator". Create
 - **Two countdowns.** Time until sunset and until Earthset (or until they rise again).
 - **Timeline.** When the Sun is up and when the Earth is in view, from 1 day to the whole 13 months of data. Drag it to move through time.
 - **Site picker.** A globe of the Moon that turns to the south pole, with a pin for each of the 8 sites, next to a plain list.
-- **Custom point.** Click the globe or type a latitude and longitude to see any point of the Moon. Everywhere it is "geometric only" (exact Sun and Earth positions over a flat level horizon). Within 15 degrees of the south pole the app downloads a reduced 240 m terrain model (29 MB, only then) and computes the real horizon in a background worker; that is less exact than the listed sites, especially on peaks and ridges.
+- **Custom point.** Click the globe or type a latitude and longitude to see any point of the Moon. The point starts with a flat geometric horizon. Within 15 degrees of the south pole, the app can download a reduced 240 m terrain model (29 MB) and compute the horizon in a background worker. That model is less precise than the ones for the listed sites, especially on peaks and ridges. The last custom coordinates stay available in Sites across reloads.
 - **Compare sites.** Two skies (stacked or side by side), with a table of hours of sunlight, hours of Earth in view, hours of both, and the longest darkness over a mission of 7 days, 14 days or one lunar cycle.
 - **Delay mission.** One click compares the same site one day, one week or one lunar cycle later.
 - **Fixed landing.** Opening a comparison fixes the landing time and preserves the current playback state. The table depends on the landing, mission length and delay. While playing, both skies advance by the same time since landing (T+). "Land at the time shown" moves the landing.
 - **Explorer mode.** The **Why?** button shows three short notes for the public (why the Sun is so low, why nights are so long, why small changes matter). Every number in them comes from the engine and is checked by a test. Off (Planner mode) by default; the choice is remembered.
-- **Export report.** HTML (printable to PDF), CSV or JSON with the context, readings, next events, mission summary and method; optional visibility windows, camera and scenario B with differences. Coordinates are written with N/S and E/W, and a custom point is marked "geometric only" or "reduced terrain model".
-- **Settings.** English by default on the first visit (Brazilian Portuguese available and saved across visits), reference time zone (UTC by default, any IANA zone), dark or light theme, four text sizes, accent color and optional technical sky overlays. A short guided tour is offered on the first visit.
+- **Export report.** HTML (printable to PDF), CSV or JSON can include readings, upcoming events, mission totals, visibility windows, camera settings and sources. With a comparison open, the report distinguishes observation time from the fixed landing time for each included scenario. Custom points identify whether they use a geometric horizon or the reduced terrain model.
+- **Settings.** Brazilian Portuguese on the first visit when the browser lists `pt-BR`, English otherwise. A saved language choice takes priority. Settings also include the reference time zone (UTC by default, any IANA zone), dark or light theme, four text sizes, accent color and optional technical sky overlays. A short guided tour is offered on the first visit.
 
 Disc sizes and terrain heights are drawn larger than life by default (3×, or 2× while comparing) and the screen says so; "Show true scale" switches to 1×. When the Sun or Earth climbs high (away from the poles) the heights are reduced toward true scale so it stays in view, and the scale label says so. Directions and rise and set times are always exact.
 
@@ -33,7 +33,7 @@ Requires Node 20 or newer.
 
 ```bash
 npm install
-npm test        # 284 tests: engine, agreement with JPL Horizons, cache, scenarios, globe, custom points, reduced terrain, report, time zones, workspace
+npm test        # engine, agreement with JPL Horizons, scenarios, terrain, report, time zones and workspace
 npm run dev     # http://localhost:5173
 npm run report  # year-long numbers per site + accuracy against JPL Horizons
 npm run build   # static site in dist/
