@@ -1,0 +1,90 @@
+[
+  {
+    "name": "shackleton-peak.bin.gz",
+    "lines": 802,
+    "samples": 802,
+    "scaleM": 80,
+    "heightUnitM": 1,
+    "referenceRadiusM": 1737400,
+    "bytes": 1286408,
+    "lineOffset": 141.5,
+    "sampleOffset": 26.5
+  },
+  {
+    "name": "de-gerlache-rim.bin.gz",
+    "lines": 802,
+    "samples": 802,
+    "scaleM": 80,
+    "heightUnitM": 1,
+    "referenceRadiusM": 1737400,
+    "bytes": 1286408,
+    "lineOffset": 625.5,
+    "sampleOffset": 922.5
+  },
+  {
+    "name": "haworth.bin.gz",
+    "lines": 802,
+    "samples": 802,
+    "scaleM": 80,
+    "heightUnitM": 1,
+    "referenceRadiusM": 1737400,
+    "bytes": 1286408,
+    "lineOffset": 1546.5,
+    "sampleOffset": 903.5
+  },
+  {
+    "name": "malapert-massif.bin.gz",
+    "lines": 802,
+    "samples": 802,
+    "scaleM": 80,
+    "heightUnitM": 1,
+    "referenceRadiusM": 1737400,
+    "bytes": 1286408,
+    "lineOffset": 1917.5,
+    "sampleOffset": 392.5
+  },
+  {
+    "name": "nobile-rim-1.bin.gz",
+    "lines": 802,
+    "samples": 802,
+    "scaleM": 80,
+    "heightUnitM": 1,
+    "referenceRadiusM": 1737400,
+    "bytes": 1286408,
+    "lineOffset": 1824.5,
+    "sampleOffset": -607.5
+  },
+  {
+    "name": "cabeus-b-peak.bin.gz",
+    "lines": 802,
+    "samples": 802,
+    "scaleM": 80,
+    "heightUnitM": 1,
+    "referenceRadiusM": 1737400,
+    "bytes": 1286408,
+    "lineOffset": 1278.5,
+    "sampleOffset": 2664.5
+  },
+  {
+    "name": "im2-mons-mouton.bin.gz",
+    "lines": 802,
+    "samples": 802,
+    "scaleM": 80,
+    "heightUnitM": 1,
+    "referenceRadiusM": 1737400,
+    "bytes": 1286408,
+    "lineOffset": 2130.5,
+    "sampleOffset": -563.5
+  },
+  {
+    "name": "im1-malapert-a.bin.gz",
+    "lines": 452,
+    "samples": 802,
+    "scaleM": 80,
+    "heightUnitM": 1,
+    "referenceRadiusM": 1737400,
+    "bytes": 725008,
+    "lineOffset": 3799.5,
+    "sampleOffset": 306.5
+  }
+]

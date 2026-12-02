@@ -29,6 +29,8 @@ import {
 } from './app/scenarios';
 import { globeViewAt, nearestSite, projectGlobe, unprojectGlobe } from './app/globe';
 import { drawSky, skyRulerAt, type SkyFrame, type SkyRuler } from './ui/skyCanvas';
+import type { EarthPortrait } from './ui/earthPortrait';
+import type { LunarSurface } from './ui/lunarSurface';
 import { skyGuideReadout, skyPointerReading, type SkyPointer } from './ui/skyGuides';
 import { drawCompass } from './ui/compassCanvas';
 import { drawGlobe } from './ui/globeCanvas';
@@ -290,6 +292,93 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     globeDueAt = 0;
   };
   let zone = UTC;
+  const earthPortraitStatus = el('earth-portrait-status');
+  let earthPortrait: EarthPortrait | undefined;
+  let earthPortraitLoad: AbortController | undefined;
+  let earthPortraitMessage = '';
+  function updateEarthPortraitStatus(): void {
+    earthPortraitStatus.textContent = earthPortraitMessage ? t(earthPortraitMessage) : '';
+    earthPortraitStatus.hidden = earthPortraitMessage === '';
+  }
+  function syncEarthPortrait(enabled: boolean): void {
+    if (!enabled) {
+      if (!earthPortraitLoad) return;
+      earthPortraitLoad.abort();
+      earthPortraitLoad = undefined;
+      earthPortrait = undefined;
+      earthPortraitMessage = '';
+      updateEarthPortraitStatus();
+      return;
+    }
+    if (earthPortraitLoad) return;
+    const controller = new AbortController();
+    earthPortraitLoad = controller;
+    earthPortraitMessage = 'Loading Earth imagery and orientation…';
+    updateEarthPortraitStatus();
+    void import('./ui/earthPortrait').then(({ loadEarthPortrait }) => {
+      controller.signal.throwIfAborted();
+      return loadEarthPortrait(controller.signal);
+    }).then((portrait) => {
+      if (controller.signal.aborted) return;
+      earthPortrait = portrait;
+      earthPortraitMessage = '';
+      updateEarthPortraitStatus();
+      invalidate();
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return;
+      console.error(error);
+      earthPortraitMessage = 'Earth imagery is unavailable. Turn the setting off and on to retry.';
+      updateEarthPortraitStatus();
+    });
+  }
+  onLanguageChange(updateEarthPortraitStatus);
+  const lunarSurfaceStatus = el('lunar-surface-status');
+  let lunarSurface: LunarSurface | undefined;
+  let lunarSurfaceLoad: AbortController | undefined;
+  let lunarSurfaceState: 'loading' | 'ready' | 'error' | undefined;
+  function updateLunarSurfaceStatus(): void {
+    const message = lunarSurfaceState === 'error' ? 'Lunar terrain imagery is unavailable. Turn the setting off and on to retry.'
+      : lunarSurfaceState === 'loading' ? 'Loading lunar imagery and terrain…' : '';
+    lunarSurfaceStatus.textContent = message ? t(message) : '';
+    lunarSurfaceStatus.hidden = !message;
+  }
+  function syncLunarSurface(enabled: boolean): void {
+    if (!enabled) {
+      if (!lunarSurfaceLoad) return;
+      lunarSurfaceLoad.abort();
+      lunarSurfaceLoad = undefined;
+      lunarSurface?.dispose();
+      lunarSurface = undefined;
+      lunarSurfaceState = undefined;
+      updateLunarSurfaceStatus();
+      return;
+    }
+    if (lunarSurfaceLoad) return;
+    const controller = new AbortController();
+    lunarSurfaceLoad = controller;
+    const setStatus = (status: typeof lunarSurfaceState) => {
+      if (controller.signal.aborted) return;
+      lunarSurfaceState = status;
+      updateLunarSurfaceStatus();
+      invalidate();
+    };
+    setStatus('loading');
+    void import('./ui/lunarSurface').then(({ loadLunarSurface }) => {
+      controller.signal.throwIfAborted();
+      return loadLunarSurface(controller.signal, setStatus, invalidate);
+    }).then((surface) => {
+      if (controller.signal.aborted) surface.dispose();
+      else {
+        lunarSurface = surface;
+        invalidate();
+      }
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return;
+      console.error(error);
+      setStatus('error');
+    });
+  }
+  onLanguageChange(updateLunarSurfaceStatus);
   const settings = mountSettings(app, () => {
     if (settings.display.timeZone !== zone.id) {
       zone = createTimeZone(settings.display.timeZone);
@@ -297,13 +386,18 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
       whenInput.value = toInputValue(state.tMs, true, zone);
       timelineKey = '';
     }
+    syncEarthPortrait(settings.display.earthPortrait);
+    syncLunarSurface(settings.display.lunarSurface);
     invalidate();
   });
   const report = mountReport(app, captureReport);
   const dialogs = mountWorkbenchDialogs(app, {
     'app-settings': settings.prepareOpening,
     'app-report': report.prepareOpening,
-  }, () => workspace.refreshDialogs());
+  }, () => {
+    workspace.refreshDialogs();
+    invalidate();
+  });
   zone = createTimeZone(settings.display.timeZone);
   const dateText = (tMs: number) => formatDate(tMs, zone);
   const dateTimeText = (tMs: number, seconds = false) => formatDateTime(tMs, seconds, zone);
@@ -781,7 +875,9 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   function updateDom(sun: BodyState, earth: BodyState): void {
     const site = state.site;
     setText(text.siteTitle, site.name);
-    const siteKind = `${coordinateLabel(site)}. ${t(site.program ?? '')}`;
+    const experimentalNote = lunarSurface && site.horizon.source === 'geometric'
+      ? ` ${t('Experimental relief is visual only at this point; readings use the geometric horizon.')}` : '';
+    const siteKind = `${coordinateLabel(site)}. ${t(site.program ?? '')}${experimentalNote}`;
     setText(text.siteKind, siteKind);
     setText(text.siteProvenance, siteKind);
     setText(text.clock, dateTimeText(state.tMs, true));
@@ -837,14 +933,16 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     const drawn = state.verticalScale;
     setText(
       text.scale,
-      drawn < shown - 0.05
+      lunarSurface && shown !== 1
+        ? t('Terrain at true scale, discs at {scale}×', { scale: shown })
+        : drawn < shown - 0.05
         ? t('High Sun or Earth: heights at {height}× to keep it in view, discs at {scale}×', { height: decimal(drawn, 1), scale: shown })
         : shown !== 1 ? t('Terrain and discs at {scale}× scale', { scale: shown }) : t('Terrain and discs at true scale'),
     );
     setText(terrainStatus, terrainNote);
     terrainStatus.hidden = terrainNote === '';
-    setText(scaleToggle, state.exaggeration !== 1 ? t('Show true scale')
-      : t('Enlarge {scale}×', { scale: state.compare ? COMPARE_EXAGGERATION : EXAGGERATION }));
+    setText(scaleToggle, state.exaggeration !== 1 ? t(lunarSurface ? 'Show discs at true scale' : 'Show true scale')
+      : t(lunarSurface ? 'Enlarge discs {scale}×' : 'Enlarge {scale}×', { scale: state.compare ? COMPARE_EXAGGERATION : EXAGGERATION }));
     const fov = selectedSkyFov();
     const fovText = String(fov);
     for (const { trigger, input } of fovEditors) {
@@ -876,7 +974,7 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   // ----- globe -----
   function drawGlobePanel(): void {
     const view = globeViewAt(globeProgress, globeSize);
-    drawGlobe(globeCanvas, globeSize, view, subSolarPoint(state.tMs), globeProgress);
+    drawGlobe(globeCanvas, globeSize, view, subSolarPoint(state.tMs), globeProgress, lunarSurface?.globe);
     const center = globeSize / 2;
     const panelRadius = center - 6;
     for (const site of registry.all()) {
@@ -941,8 +1039,17 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
       showHorizonGuide: display.horizonGuide,
       showOffscreenDetails: display.offscreenBodyDetails,
       showInViewDetails: display.inViewBodyDetails,
+      showBodyLabels: display.bodyLabels,
+      permanentEarthOutline: display.earthOutline,
       guides: display,
       pointer: cursor,
+      earthPortrait: earthPortrait && ((diameter) => earthPortrait?.disc(band, site, sky, diameter)),
+      solarLightQuality: display.solarLightQuality,
+      terrainAppearance: lunarSurface?.appearance(site, band, display.lunarLighting
+        ? {
+          timeMs: sky.tMs, sun: subSolarPoint(sky.tMs), body: sky.sun,
+          lightQuality: display.solarLightQuality, shadowQuality: display.lunarShadowQuality,
+        } : undefined),
     });
     ctx.restore();
     if (!skyTechnical.hidden) {
@@ -1040,7 +1147,7 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     {
       const probe = skyFraming(split, now);
       const highest = Math.max(skyA.sun.elDeg, skyA.earth.elDeg, skyB ? skyB.sun.elDeg : -90, skyB ? skyB.earth.elDeg : -90);
-      const target = Math.max(1, fitVerticalScale(effectiveExaggeration(), highest + 1.5, probe.height * 0.8, probe.width / probe.hFovDeg));
+      const target = lunarSurface ? 1 : Math.max(1, fitVerticalScale(effectiveExaggeration(), highest + 1.5, probe.height * 0.8, probe.width / probe.hFovDeg));
       const previous = state.verticalScale;
       state.verticalScale = reducedMotion || Math.abs(target - previous) < 0.004
         ? target : previous + (target - previous) * (1 - Math.exp(-dt / 260));
@@ -1078,7 +1185,8 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
       }
     }
 
-    const skyCtx = fitCanvas(skyCanvas, skySize.width, skySize.height);
+    lunarSurface?.updateSites(state.site, compare?.site,
+      settings.display.lunarLighting && settings.display.solarLightQuality === 'realistic');
     skyTechnical.toggleAttribute('hidden', !settings.display.technicalReadout && !settings.display.angularGrid);
     skyTechnicalText.a.toggleAttribute('hidden', !!compare && !settings.display.technicalReadout);
     skyTechnicalText.b.toggleAttribute('hidden', !compare || !settings.display.technicalReadout);
@@ -1088,21 +1196,24 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
       skyStage.classList.toggle('is-side-by-side', split);
       measureSkyCaptions();
     }
-    let pointer: SkyPointer | undefined;
-    if (!skyCursor.hidden && skyPointer && !skyStage.inert) {
-      const { left, top } = skyCanvas.getBoundingClientRect();
-      pointer = { x: skyPointer.x - left, y: skyPointer.y - top };
+    if (!skyStage.inert) {
+      const skyCtx = fitCanvas(skyCanvas, skySize.width, skySize.height);
+      let pointer: SkyPointer | undefined;
+      if (!skyCursor.hidden && skyPointer) {
+        const { left, top } = skyCanvas.getBoundingClientRect();
+        pointer = { x: skyPointer.x - left, y: skyPointer.y - top };
+      }
+      let cursorSample = drawBand(skyCtx, { left: 0, top: 0 }, state.site, skyA, aimSkyViewport(framing, state.aim), 'a', pointer);
+      if (compare && skyB) {
+        const second = { left: split ? bandWidth : 0, top: split ? 0 : height };
+        const sampleB = drawBand(skyCtx, second, compare.site, skyB, aimSkyViewport(framing, state.aimB), 'b', pointer);
+        cursorSample ??= sampleB;
+        skyCtx.fillStyle = canvasInk(0.3);
+        if (split) skyCtx.fillRect(Math.round(bandWidth) - 0.5, 0, 1, height);
+        else skyCtx.fillRect(0, Math.round(height) - 0.5, bandWidth, 1);
+      }
+      if (!skyCursor.hidden) updateCursorDisplay(cursorSample);
     }
-    let cursorSample = drawBand(skyCtx, { left: 0, top: 0 }, state.site, skyA, aimSkyViewport(framing, state.aim), 'a', pointer);
-    if (compare && skyB) {
-      const second = { left: split ? bandWidth : 0, top: split ? 0 : height };
-      const sampleB = drawBand(skyCtx, second, compare.site, skyB, aimSkyViewport(framing, state.aimB), 'b', pointer);
-      cursorSample ??= sampleB;
-      skyCtx.fillStyle = canvasInk(0.3);
-      if (split) skyCtx.fillRect(Math.round(bandWidth) - 0.5, 0, 1, height);
-      else skyCtx.fillRect(0, Math.round(height) - 0.5, bandWidth, 1);
-    }
-    if (!skyCursor.hidden) updateCursorDisplay(cursorSample);
     if (workspace.isOpen('view') && compassSize > 0) {
       drawCompass(
         fitCanvas(compassCanvas, compassSize, compassSize), compassSize, state.site, skyA, state.aim.azDeg, framing.hFovDeg,
@@ -1708,6 +1819,8 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   frame(performance.now());
   return () => {
     mountTour(app);
+    syncEarthPortrait(settings.display.earthPortrait);
+    syncLunarSurface(settings.display.lunarSurface);
     requestAnimationFrame(loop);
   };
 }

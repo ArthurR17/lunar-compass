@@ -1465,6 +1465,11 @@ select option {
   cursor: pointer;
 }
 
+.settings-row :is(select, input[type='checkbox']):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 @container sky-window (max-width: 560px) {
   .settings-layout {
     grid-template-columns: minmax(0, 1fr);

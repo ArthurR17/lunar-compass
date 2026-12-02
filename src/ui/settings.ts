@@ -1,5 +1,6 @@
 import { getDefaultLanguage, getLanguage, onLanguageChange, setLanguage, t, type Language } from '../app/i18n';
 import { timeZoneName } from '../app/format';
+import { readRenderQuality, type RenderQuality } from '../app/renderQuality';
 import { BRASILIA_TIME_ZONE, DEFAULT_TIME_ZONE, readTimeZone, supportedTimeZones } from '../app/timeZone';
 import { applyTheme, theme as palette, type ThemeChoice } from './theme';
 
@@ -37,10 +38,18 @@ const DEFAULT_DISPLAY = {
   cameraReticle: false,
   technicalReadout: false,
   cursorReadout: false,
+  earthPortrait: false,
+  earthOutline: false,
+  lunarSurface: false,
+  lunarLighting: false,
+  lunarShadowQuality: 'normal' as RenderQuality,
+  solarLightQuality: 'normal' as RenderQuality,
+  bodyLabels: true,
   timeZone: DEFAULT_TIME_ZONE,
 };
 
 type DisplayPreferences = typeof DEFAULT_DISPLAY;
+type DisplayToggle = { [Key in keyof DisplayPreferences]: DisplayPreferences[Key] extends boolean ? Key : never }[keyof DisplayPreferences];
 
 function readDisplay(): DisplayPreferences {
   try {
@@ -62,6 +71,13 @@ function readDisplay(): DisplayPreferences {
       cameraReticle: saved?.cameraReticle === true,
       technicalReadout: saved?.technicalReadout === true,
       cursorReadout: saved?.cursorReadout === true,
+      earthPortrait: saved?.earthPortrait === true,
+      earthOutline: saved?.earthOutline === true,
+      lunarSurface: saved?.lunarSurface === true,
+      lunarLighting: saved?.lunarLighting === true,
+      lunarShadowQuality: readRenderQuality(saved?.lunarShadowQuality),
+      solarLightQuality: readRenderQuality(saved?.solarLightQuality),
+      bodyLabels: saved?.bodyLabels !== false,
       timeZone: readTimeZone(saved?.timeZone),
     };
   } catch {
@@ -98,10 +114,13 @@ export function mountSettings(app: HTMLElement, onChange: () => void) {
   const timeZone = dialog.querySelector<HTMLSelectElement>('#display-time-zone')!;
   const zoneSearch = dialog.querySelector<HTMLInputElement>('#time-zone-search')!;
   const zoneEmpty = dialog.querySelector<HTMLElement>('#time-zone-empty')!;
+  const lunarLighting = dialog.querySelector<HTMLInputElement>('#display-lunar-lighting')!;
+  const shadowQuality = dialog.querySelector<HTMLSelectElement>('#display-lunar-shadow-quality')!;
+  const lightQuality = dialog.querySelector<HTMLSelectElement>('#display-solar-light-quality')!;
   const zones = supportedTimeZones();
   const switches = groups.flatMap(({ rows }) => rows.flatMap(({ row, key }) => {
     const input = row.querySelector<HTMLInputElement>('input[type="checkbox"]');
-    return input && key !== 'accent' && key !== 'theme' && key !== 'fontSize' && key !== 'language' && key !== 'timeZone' ? [{ key, input }] : [];
+    return input && key !== 'language' && typeof DEFAULT_DISPLAY[key] === 'boolean' ? [{ key: key as DisplayToggle, input }] : [];
   }));
   let display = readDisplay();
   let category = 'all';
@@ -145,6 +164,10 @@ export function mountSettings(app: HTMLElement, onChange: () => void) {
     language.value = getLanguage();
     if (timeZone.value !== display.timeZone) filterTimeZones();
     for (const { key, input } of switches) input.checked = display[key];
+    lunarLighting.disabled = !display.lunarSurface;
+    shadowQuality.disabled = !display.lunarSurface || !display.lunarLighting;
+    shadowQuality.value = display.lunarShadowQuality;
+    lightQuality.value = display.solarLightQuality;
     filter();
   }
 
@@ -175,7 +198,11 @@ export function mountSettings(app: HTMLElement, onChange: () => void) {
     display.theme = theme.value === 'light' ? 'light' : 'dark';
     display.fontSize = readFontSize(fontSize.value);
     if (event.target === timeZone) display.timeZone = readTimeZone(timeZone.value);
-    for (const { key, input } of switches) display[key] = input.checked;
+    if (event.target === shadowQuality && !shadowQuality.disabled) display.lunarShadowQuality = readRenderQuality(shadowQuality.value);
+    if (event.target === lightQuality) display.solarLightQuality = readRenderQuality(lightQuality.value);
+    for (const { key, input } of switches) {
+      if (!input.disabled) display[key] = input.checked;
+    }
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(display));
     } catch {

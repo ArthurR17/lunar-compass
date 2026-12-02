@@ -1,9 +1,11 @@
 // The "window": Sun and Earth over the real terrain silhouette of the selected site.
-import { horizonAt, type BodyState, type SiteData, type SkyState } from '../engine/index';
+import { horizonAt, visibleFraction, type BodyState, type SiteData, type SkyState } from '../engine/index';
 import { decimal, getLanguage, t } from '../app/i18n';
 import { pixelsPerDegree, skyToScreen, wrapDeg180, type SkyViewport } from '../app/projection';
+import { relativeSolarIrradiance, type RenderQuality } from '../app/renderQuality';
 import { azimuthRulerLabel, drawSkyGuides, drawSkyPointer, RETICLE_RADIUS, type SkyGuides, type SkyPointer } from './skyGuides';
 import { canvasFont, canvasInk, theme } from './theme';
+import type { SkyTerrainAppearance } from './lunarSurface';
 
 export type SkyRuler = 'azimuth' | 'elevation';
 type SkyInsets = { left: number; right: number; top: number; bottom: number };
@@ -21,8 +23,13 @@ export interface SkyFrame {
   showHorizonGuide: boolean;
   showOffscreenDetails?: boolean;
   showInViewDetails?: boolean;
+  showBodyLabels?: boolean;
+  permanentEarthOutline?: boolean;
   guides?: SkyGuides;
   pointer?: SkyPointer;
+  earthPortrait?: (diameterPx: number) => HTMLCanvasElement | undefined;
+  solarLightQuality: RenderQuality;
+  terrainAppearance?: SkyTerrainAppearance;
 }
 
 function overlaps(a: LabelBox, b: LabelBox): boolean {
@@ -75,29 +82,71 @@ function discRadiusPx(body: BodyState, view: SkyViewport): number {
   return body.angularRadiusDeg * pixelsPerDegree(view) * (view.discScale ?? view.exaggeration);
 }
 
-function drawSunDisc(ctx: CanvasRenderingContext2D, body: BodyState, view: SkyViewport): void {
+function drawSunDisc(ctx: CanvasRenderingContext2D, body: BodyState, view: SkyViewport, quality: RenderQuality): void {
   const p = skyToScreen(body.azDeg, body.elDeg, view);
   const r = discRadiusPx(body, view);
-  const glowR = r * 7 + 40;
-  const glow = ctx.createRadialGradient(p.x, p.y, r * 0.6, p.x, p.y, glowR);
-  glow.addColorStop(0, 'rgba(255, 196, 110, 0.55)');
-  glow.addColorStop(0.25, 'rgba(255, 170, 70, 0.16)');
-  glow.addColorStop(1, 'rgba(255, 170, 70, 0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(p.x - glowR, p.y - glowR, glowR * 2, glowR * 2);
-  const core = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-  core.addColorStop(0, theme.sunCore);
-  core.addColorStop(0.7, '#ffd58a');
-  core.addColorStop(1, theme.sun);
-  ctx.fillStyle = core;
+  if (quality !== 'realistic') {
+    const glowR = quality === 'light' ? r * 3 + 17 : r * 7 + 40;
+    const glow = ctx.createRadialGradient(p.x, p.y, r * 0.6, p.x, p.y, glowR);
+    glow.addColorStop(0, 'rgba(255, 196, 110, 0.55)');
+    glow.addColorStop(0.25, 'rgba(255, 170, 70, 0.16)');
+    glow.addColorStop(1, 'rgba(255, 170, 70, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(p.x - glowR, p.y - glowR, glowR * 2, glowR * 2);
+  }
+  ctx.fillStyle = theme.sunCore;
+  if (quality !== 'light') {
+    const core = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
+    core.addColorStop(0, quality === 'realistic' ? '#fffefa' : theme.sunCore);
+    core.addColorStop(0.7, quality === 'realistic' ? '#fffdf6' : '#ffd58a');
+    core.addColorStop(1, quality === 'realistic' ? '#e6e2d9' : theme.sun);
+    ctx.fillStyle = core;
+  }
   ctx.beginPath();
   ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
   ctx.fill();
 }
 
-function drawEarthDisc(ctx: CanvasRenderingContext2D, body: BodyState, view: SkyViewport): void {
+function drawSolarLens(ctx: CanvasRenderingContext2D, { view, sky, site, terrainAppearance }: SkyFrame): void {
+  const { sun, earth } = sky;
+  const p = skyToScreen(sun.azDeg, sun.elDeg, view);
+  const r = discRadiusPx(sun, view);
+  const horizon = horizonAt(terrainAppearance?.visualHorizon ?? site.horizon, sun.azDeg);
+  const exposed = visibleFraction(sun.elDeg - horizon, sun.angularRadiusDeg);
+  if (exposed <= 0) return;
+  const earthPosition = skyToScreen(earth.azDeg, earth.elDeg, view);
+  const discClearance = Math.hypot(p.x - earthPosition.x, p.y - earthPosition.y) - discRadiusPx(earth, view);
+  const overlap = visibleFraction(discClearance, r);
+  const edge = Math.min(p.x, view.width - p.x, p.y, view.height - p.y);
+  const coverage = Math.max(0, Math.min(1, (edge + r) / (2 * r)));
+  const strength = exposed * overlap * coverage * Math.min(1.15, relativeSolarIrradiance(sun.rangeKm));
+  if (strength <= 0.001) return;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  ctx.globalAlpha = Math.min(1, strength);
+  // Keep sensor bloom near the disc edge, even when the camera zooms in.
+  const glowRadius = r + 3.5;
+  const glow = ctx.createRadialGradient(p.x, p.y, r * 0.9, p.x, p.y, glowRadius);
+  glow.addColorStop(0, 'rgba(255, 251, 238, 0.28)');
+  glow.addColorStop(0.38, 'rgba(255, 251, 238, 0.08)');
+  glow.addColorStop(1, 'rgba(255, 251, 238, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(p.x - glowRadius, p.y - glowRadius, glowRadius * 2, glowRadius * 2);
+
+  ctx.restore();
+}
+
+function drawEarthDisc(ctx: CanvasRenderingContext2D, body: BodyState, view: SkyViewport, portrait?: SkyFrame['earthPortrait']): void {
   const p = skyToScreen(body.azDeg, body.elDeg, view);
   const r = discRadiusPx(body, view);
+  if (portrait && p.x + r > 0 && p.x - r < view.width && p.y + r > 0 && p.y - r < view.height) {
+    const disc = portrait(2 * r);
+    if (disc) {
+      ctx.drawImage(disc, p.x - r, p.y - r, 2 * r, 2 * r);
+      return;
+    }
+  }
   const halo = ctx.createRadialGradient(p.x, p.y, r, p.x, p.y, r * 1.9 + 8);
   halo.addColorStop(0, 'rgba(79, 157, 255, 0.28)');
   halo.addColorStop(1, 'rgba(79, 157, 255, 0)');
@@ -118,13 +167,14 @@ function terrainPath(ctx: CanvasRenderingContext2D, frame: SkyFrame): Array<{ x:
   const half = view.hFovDeg / 2 + 1;
   const points: Array<{ x: number; y: number; az: number }> = [];
   const ppd = pixelsPerDegree(view);
-  const step = site.horizon.azStepDeg;
+  const horizon = frame.terrainAppearance?.visualHorizon ?? site.horizon;
+  const step = horizon.azStepDeg;
   const first = Math.floor((view.lookAzDeg - half) / step);
   const last = Math.ceil((view.lookAzDeg + half) / step);
   for (let i = first; i <= last; i++) {
     const az = i * step;
     const offset = az - view.lookAzDeg;
-    const el = horizonAt(site.horizon, az);
+    const el = horizonAt(horizon, az);
     points.push({ x: view.width / 2 + offset * ppd, y: view.horizonY - el * ppd * view.exaggeration, az });
   }
   ctx.beginPath();
@@ -138,6 +188,17 @@ function terrainPath(ctx: CanvasRenderingContext2D, frame: SkyFrame): Array<{ x:
 function drawTerrain(ctx: CanvasRenderingContext2D, frame: SkyFrame): void {
   const { view, sky } = frame;
   const points = terrainPath(ctx, frame);
+  if (frame.terrainAppearance) {
+    const top = Math.max(0, Math.min(...points.map(({ y }) => y)));
+    if (top >= view.height) return;
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = '#181818';
+    ctx.fillRect(0, 0, view.width, view.height);
+    frame.terrainAppearance.paint(ctx, view, top);
+    ctx.restore();
+    return;
+  }
   const fill = ctx.createLinearGradient(0, Math.min(view.horizonY - 160, view.height - 1), 0, view.height);
   fill.addColorStop(0, theme.terrainTop);
   fill.addColorStop(1, theme.terrainBottom);
@@ -268,13 +329,19 @@ function drawAzimuthScale(ctx: CanvasRenderingContext2D, frame: SkyFrame): void 
 
 type Point = ReturnType<typeof skyToScreen>;
 
-function drawHiddenDisc(
+export function bodyOutlineStyle(name: string, visible: boolean, permanentEarthOutline = false): 'dashed' | 'solid' | undefined {
+  if (name === 'Earth' && permanentEarthOutline) return 'solid';
+  if (!visible) return 'dashed';
+}
+
+function drawBodyOutline(
   ctx: CanvasRenderingContext2D,
   frame: SkyFrame,
   name: string,
   p: Point,
   radius: number,
   color: string,
+  style: 'dashed' | 'solid',
 ): void {
   const { view, sky } = frame;
   ctx.save();
@@ -292,8 +359,8 @@ function drawHiddenDisc(
     }
   }
   ctx.strokeStyle = color;
-  ctx.globalAlpha = 0.55;
-  ctx.setLineDash([3, 4]);
+  ctx.globalAlpha = style === 'solid' ? 1 : 0.55;
+  ctx.setLineDash(style === 'solid' ? [] : [3, 4]);
   ctx.lineWidth = 1.2;
   ctx.beginPath();
   ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
@@ -384,17 +451,22 @@ function drawBodyLabels(ctx: CanvasRenderingContext2D, frame: SkyFrame): void {
   const lineHeight = (tight ? 10 : compact ? 12 : 16) * room;
   const titleFont = canvasFont(600, tight ? 10 : compact ? 11 : 13);
   const detailFont = canvasFont(400, tight ? 9 : compact ? 10 : 11);
+  const showLabels = frame.showBodyLabels !== false;
   const bodies = [
     { name: 'Sun', body: sky.sun, color: theme.sunLabel },
     { name: 'Earth', body: sky.earth, color: theme.earthLabel },
   ].map((entry) => {
     const { body, name, color } = entry;
     const p = skyToScreen(body.azDeg, body.elDeg, view);
-    const radius = Math.max(discRadiusPx(body, view), 5);
+    const discRadius = discRadiusPx(body, view);
+    const radius = Math.max(discRadius, 5);
     const outside = p.x < safe.left || p.x >= view.width - safe.right || p.y < 0 || p.y >= view.height - safe.bottom;
-    if (!outside && !body.visible) drawHiddenDisc(ctx, frame, name, p, radius, color);
-    return { ...entry, p, radius, outside, marker: outside ? drawDirection(ctx, area, center, p, color, caption) : null };
+    const outline = bodyOutlineStyle(name, body.visible, frame.permanentEarthOutline);
+    if (outline === 'solid') drawBodyOutline(ctx, frame, name, p, discRadius, theme.earthLabel, outline);
+    if (outline === 'dashed' && !outside) drawBodyOutline(ctx, frame, name, p, radius, color, outline);
+    return { ...entry, p, radius, outside, marker: showLabels && outside ? drawDirection(ctx, area, center, p, color, caption) : null };
   });
+  if (!showLabels) return;
   const reserved = bodies.flatMap(({ marker }) => marker ? [marker.box] : []);
   if (caption) reserved.push(caption);
   if (frame.guides?.cameraReticle) {
@@ -469,9 +541,10 @@ export function drawSky(ctx: CanvasRenderingContext2D, frame: SkyFrame): void {
   ctx.fillRect(0, 0, view.width, view.height);
   if (frame.showStars) drawStars(ctx, frame);
   // Paint from farthest to nearest: Sun, Earth, then the foreground terrain.
-  drawSunDisc(ctx, sky.sun, view);
-  drawEarthDisc(ctx, sky.earth, view);
+  drawSunDisc(ctx, sky.sun, view, frame.solarLightQuality);
+  drawEarthDisc(ctx, sky.earth, view, frame.earthPortrait);
   drawTerrain(ctx, frame);
+  if (frame.solarLightQuality === 'realistic') drawSolarLens(ctx, frame);
   const { guides } = frame;
   if (frame.pointer) drawSkyPointer(ctx, view, frame.pointer);
   if (guides && (guides.angularGrid || guides.cardinalGuides || guides.cameraReticle)) {
