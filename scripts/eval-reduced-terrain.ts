@@ -1,7 +1,7 @@
 // How much accuracy is lost when the horizon is computed from a reduced terrain model
 // (the kind a browser can download) instead of the full LOLA maps?
 // Compares, for the 8 catalog sites, the horizon and what the user would see.
-// Run with: npx vite-node scripts/eval-reduced-terrain.ts
+// Run with: npm run data:evaluate-terrain
 import { readFileSync } from 'node:fs';
 // @ts-expect-error plain JS module shared with the data scripts
 import { loadLolaGrid, horizonProfile } from './lib/horizon-math.mjs';

@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#141820" />
+    <link rel="icon" href="./favicon.png" type="image/png" />
     <meta
       name="description"
       content="Lunar Compass: see where the Sun and the Earth sit above the real terrain at lunar south pole landing sites, and how long until sunset and Earthset."
@@ -174,6 +175,7 @@
                   <button type="button" data-settings-category="appearance">Appearance</button>
                   <button type="button" data-settings-category="sky" data-language-key="Sky display (category)">Sky display</button>
                   <button type="button" data-settings-category="technical">Technical</button>
+                  <button type="button" data-settings-category="experimental">Experimental</button>
                 </nav>
                 <div class="settings-content">
                   <p id="settings-results" class="sr-only" role="status"></p>
@@ -252,6 +254,11 @@
                       <p id="display-in-view-description">Show each body's clearance above the terrain or whether it is hidden behind it.</p>
                       <input id="display-in-view-details" type="checkbox" aria-describedby="display-in-view-description" checked>
                     </div>
+                    <div class="settings-row" data-setting="bodyLabels">
+                      <label for="display-body-labels">Sun and Earth labels</label>
+                      <p id="display-body-labels-description">Show names, details and direction arrows for the Sun and Earth in the main sky view.</p>
+                      <input id="display-body-labels" type="checkbox" aria-describedby="display-body-labels-description" checked>
+                    </div>
                   </section>
                   <section class="settings-group" data-settings-group="technical" aria-labelledby="settings-technical">
                     <h3 id="settings-technical">Technical sky overlays</h3>
@@ -291,6 +298,49 @@
                       <input id="display-cursor-readout" type="checkbox" aria-describedby="display-cursor-readout-description">
                     </div>
                   </section>
+                  <section class="settings-group" data-settings-group="experimental" aria-labelledby="settings-experimental">
+                    <h3 id="settings-experimental">Experimental features</h3>
+                    <div class="settings-row" data-setting="earthPortrait">
+                      <label for="display-earth-portrait">Textured Earth</label>
+                      <p id="display-earth-description">Render Earth with NASA satellite imagery, oriented and lit for the lunar site and observation time. Uses a historical surface mosaic without current clouds.</p>
+                      <input id="display-earth-portrait" type="checkbox" aria-describedby="display-earth-description earth-portrait-status">
+                      <p id="earth-portrait-status" role="status" hidden></p>
+                    </div>
+                    <div class="settings-row" data-setting="earthOutline">
+                      <label for="display-earth-outline">Continuous Earth outline</label>
+                      <p id="display-earth-outline-description">Keep a solid blue outline around Earth, even behind lunar terrain.</p>
+                      <input id="display-earth-outline" type="checkbox" aria-describedby="display-earth-outline-description">
+                    </div>
+                    <div class="settings-row" data-setting="lunarSurface">
+                      <label for="display-lunar-surface">Textured lunar terrain</label>
+                      <p id="display-lunar-surface-description">Use NASA LROC imagery on the globe and LOLA elevation in the selected site's view. Fine dust and rocks near the camera are simulated.</p>
+                      <input id="display-lunar-surface" type="checkbox" aria-describedby="display-lunar-surface-description lunar-surface-status">
+                      <p id="lunar-surface-status" role="status" hidden></p>
+                    </div>
+                    <div class="settings-row" data-setting="lunarLighting">
+                      <label for="display-lunar-lighting">Real-time terrain lighting</label>
+                      <p id="display-lunar-lighting-description">Update sunlight and terrain shadows as simulation time changes. Requires textured lunar terrain.</p>
+                      <input id="display-lunar-lighting" type="checkbox" aria-describedby="display-lunar-lighting-description" disabled>
+                    </div>
+                    <div class="settings-row" data-setting="lunarShadowQuality">
+                      <label for="display-lunar-shadow-quality">Terrain shadow quality</label>
+                      <p id="display-lunar-shadow-quality-description">Adjust shadow detail. Realistic uses the apparent size of the Sun to estimate the umbra and penumbra. Requires real-time terrain lighting.</p>
+                      <select id="display-lunar-shadow-quality" aria-describedby="display-lunar-shadow-quality-description" disabled>
+                        <option value="light">Lightweight</option>
+                        <option value="normal" selected>Normal</option>
+                        <option value="realistic">Realistic</option>
+                      </select>
+                    </div>
+                    <div class="settings-row" data-setting="solarLightQuality">
+                      <label for="display-solar-light-quality">Solar lighting quality</label>
+                      <p id="display-solar-light-quality-description">Adjust how the Sun appears to the camera and how illuminated terrain and rocks reflect sunlight.</p>
+                      <select id="display-solar-light-quality" aria-describedby="display-solar-light-quality-description">
+                        <option value="light">Lightweight</option>
+                        <option value="normal" selected>Normal</option>
+                        <option value="realistic">Realistic</option>
+                      </select>
+                    </div>
+                  </section>
                 </div>
               </div>
             </dialog>
@@ -303,8 +353,7 @@
                 <form id="report-form" class="report-form">
                   <section class="report-context" aria-labelledby="report-context-heading">
                     <h3 id="report-context-heading">Simulation snapshot</h3>
-                    <p id="report-sites"></p>
-                    <p id="report-time"></p>
+                    <div id="report-scenarios" class="report-scenarios"></div>
                     <button type="button" id="report-refresh">Capture again</button>
                     <label class="check-option"><input id="report-compare" type="checkbox" checked> Include scenario B and differences</label>
                   </section>
@@ -416,6 +465,10 @@
               <div id="globe-pins" class="globe-pins"></div>
             </div>
             <div class="picker-side">
+              <div class="globe-legend">
+                <p id="globe-note" class="globe-note"></p>
+                <div id="globe-note-sizing" aria-hidden="true"></div>
+              </div>
               <form id="point-form" class="point-form" novalidate aria-labelledby="point-title">
                 <p id="point-title" class="point-title">Any point on the Moon</p>
                 <label class="field">
@@ -428,12 +481,8 @@
                 </label>
                 <button type="submit">Show this point</button>
                 <p id="point-error" class="point-error" role="alert"></p>
+                <p id="terrain-status" class="terrain-status" hidden></p>
               </form>
-              <p id="terrain-status" class="terrain-status" hidden></p>
-              <div class="globe-legend">
-                <p id="globe-note" class="globe-note"></p>
-                <div id="globe-note-sizing" aria-hidden="true"></div>
-              </div>
               <div id="site-list" class="site-list" role="radiogroup" aria-labelledby="sites-heading"></div>
             </div>
           </div>
@@ -584,8 +633,16 @@
               </div>
               <p id="cmp-headline" class="cmp-headline"></p>
               <div class="compare-scenarios">
-                <p id="cmp-site-a"></p>
-                <p id="cmp-site-b"></p>
+                <div class="compare-scenario">
+                  <span class="band-letter">A</span>
+                  <p id="cmp-site-a" class="compare-site"></p>
+                  <p id="cmp-landing-a" class="compare-landing"></p>
+                </div>
+                <div class="compare-scenario">
+                  <span class="band-letter">B</span>
+                  <p id="cmp-site-b" class="compare-site"></p>
+                  <p id="cmp-landing-b" class="compare-landing"></p>
+                </div>
               </div>
               <table class="cmp-table">
                 <thead>
@@ -623,6 +680,15 @@
           </div>
         </section>
       </div>
+      <dialog id="why-dialog" class="guide-dialog why-dialog" aria-labelledby="why-dialog-heading">
+        <div class="why-dialog-header">
+          <h2 id="why-dialog-heading">Why? notes</h2>
+          <form method="dialog">
+            <button type="submit" class="panel-close close-icon" aria-label="Close" autofocus></button>
+          </form>
+        </div>
+        <div id="why-dialog-content"></div>
+      </dialog>
       <dialog id="workspace-reset-dialog" class="workspace-reset-dialog" aria-labelledby="workspace-reset-heading" aria-describedby="workspace-reset-description">
         <form method="dialog">
           <h2 id="workspace-reset-heading">Restore defaults?</h2>

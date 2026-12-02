@@ -3,6 +3,7 @@
 import { clampGlobeLabel, polarLabelAnchors, projectGlobe, viewAxes, type GlobeLabelAnchor, type GlobeView } from '../app/globe';
 import { t } from '../app/i18n';
 import { canvasFont, theme } from './theme';
+import type { LunarSurface } from './lunarSurface';
 
 const RAD = Math.PI / 180;
 
@@ -15,6 +16,7 @@ export function drawGlobe(
   subSolar: { latDeg: number; lonDeg: number },
   /** 0 = whole globe, 1 = zoomed on the polar cap (controls how much grid detail is drawn). */
   zoom: number,
+  surface?: LunarSurface['globe'],
 ): void {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const px = Math.round(sizePx * dpr);
@@ -37,6 +39,8 @@ export function drawGlobe(
   const sunZ = sun[0] * out[0] + sun[1] * out[1] + sun[2] * out[2];
 
   const panelRadius = sizePx / 2 - 2;
+  const [litR, litG, litB] = theme.globeLit;
+  const [darkR, darkG, darkB] = theme.globeDark;
   let o = 0;
   for (let j = 0; j < px; j++) {
     const y = (j + 0.5) / dpr;
@@ -57,11 +61,21 @@ export function drawGlobe(
       // Grazing light is the normal state at the poles, so lift the low end to keep it readable.
       const k = Math.pow(light, 0.55);
       const limb = theme.globeLimbFloor + (1 - theme.globeLimbFloor) * sz;
-      const [litR, litG, litB] = theme.globeLit;
-      const [darkR, darkG, darkB] = theme.globeDark;
-      data[o] = (darkR + (litR - darkR) * k) * limb;
-      data[o + 1] = (darkG + (litG - darkG) * k) * limb;
-      data[o + 2] = (darkB + (litB - darkB) * k) * limb;
+      if (surface) {
+        const texel = surface.texel(
+          sx * east[0] + sy * north[0] + sz * out[0],
+          sx * east[1] + sy * north[1] + sz * out[1],
+          sx * east[2] + sy * north[2] + sz * out[2],
+        );
+        const strength = 0.11 + 0.89 * k;
+        data[o] = surface.image.data[texel] * strength;
+        data[o + 1] = surface.image.data[texel + 1] * strength;
+        data[o + 2] = surface.image.data[texel + 2] * strength;
+      } else {
+        data[o] = (darkR + (litR - darkR) * k) * limb;
+        data[o + 1] = (darkG + (litG - darkG) * k) * limb;
+        data[o + 2] = (darkB + (litB - darkB) * k) * limb;
+      }
       data[o + 3] = 255;
     }
   }

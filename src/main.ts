@@ -29,6 +29,8 @@ import {
 } from './app/scenarios';
 import { globeViewAt, nearestSite, projectGlobe, unprojectGlobe } from './app/globe';
 import { drawSky, skyRulerAt, type SkyFrame, type SkyRuler } from './ui/skyCanvas';
+import type { EarthPortrait } from './ui/earthPortrait';
+import type { LunarSurface } from './ui/lunarSurface';
 import { skyGuideReadout, skyPointerReading, type SkyPointer } from './ui/skyGuides';
 import { drawCompass } from './ui/compassCanvas';
 import { drawGlobe } from './ui/globeCanvas';
@@ -253,6 +255,8 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     cmpNote: el('cmp-note'),
     cmpSiteA: el('cmp-site-a'),
     cmpSiteB: el('cmp-site-b'),
+    cmpLandingA: el('cmp-landing-a'),
+    cmpLandingB: el('cmp-landing-b'),
   };
   const baseTimeline = document.createElement('canvas');
 
@@ -288,6 +292,93 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     globeDueAt = 0;
   };
   let zone = UTC;
+  const earthPortraitStatus = el('earth-portrait-status');
+  let earthPortrait: EarthPortrait | undefined;
+  let earthPortraitLoad: AbortController | undefined;
+  let earthPortraitMessage = '';
+  function updateEarthPortraitStatus(): void {
+    earthPortraitStatus.textContent = earthPortraitMessage ? t(earthPortraitMessage) : '';
+    earthPortraitStatus.hidden = earthPortraitMessage === '';
+  }
+  function syncEarthPortrait(enabled: boolean): void {
+    if (!enabled) {
+      if (!earthPortraitLoad) return;
+      earthPortraitLoad.abort();
+      earthPortraitLoad = undefined;
+      earthPortrait = undefined;
+      earthPortraitMessage = '';
+      updateEarthPortraitStatus();
+      return;
+    }
+    if (earthPortraitLoad) return;
+    const controller = new AbortController();
+    earthPortraitLoad = controller;
+    earthPortraitMessage = 'Loading Earth imagery and orientation…';
+    updateEarthPortraitStatus();
+    void import('./ui/earthPortrait').then(({ loadEarthPortrait }) => {
+      controller.signal.throwIfAborted();
+      return loadEarthPortrait(controller.signal);
+    }).then((portrait) => {
+      if (controller.signal.aborted) return;
+      earthPortrait = portrait;
+      earthPortraitMessage = '';
+      updateEarthPortraitStatus();
+      invalidate();
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return;
+      console.error(error);
+      earthPortraitMessage = 'Earth imagery is unavailable. Turn the setting off and on to retry.';
+      updateEarthPortraitStatus();
+    });
+  }
+  onLanguageChange(updateEarthPortraitStatus);
+  const lunarSurfaceStatus = el('lunar-surface-status');
+  let lunarSurface: LunarSurface | undefined;
+  let lunarSurfaceLoad: AbortController | undefined;
+  let lunarSurfaceState: 'loading' | 'ready' | 'error' | undefined;
+  function updateLunarSurfaceStatus(): void {
+    const message = lunarSurfaceState === 'error' ? 'Lunar terrain imagery is unavailable. Turn the setting off and on to retry.'
+      : lunarSurfaceState === 'loading' ? 'Loading lunar imagery and terrain…' : '';
+    lunarSurfaceStatus.textContent = message ? t(message) : '';
+    lunarSurfaceStatus.hidden = !message;
+  }
+  function syncLunarSurface(enabled: boolean): void {
+    if (!enabled) {
+      if (!lunarSurfaceLoad) return;
+      lunarSurfaceLoad.abort();
+      lunarSurfaceLoad = undefined;
+      lunarSurface?.dispose();
+      lunarSurface = undefined;
+      lunarSurfaceState = undefined;
+      updateLunarSurfaceStatus();
+      return;
+    }
+    if (lunarSurfaceLoad) return;
+    const controller = new AbortController();
+    lunarSurfaceLoad = controller;
+    const setStatus = (status: typeof lunarSurfaceState) => {
+      if (controller.signal.aborted) return;
+      lunarSurfaceState = status;
+      updateLunarSurfaceStatus();
+      invalidate();
+    };
+    setStatus('loading');
+    void import('./ui/lunarSurface').then(({ loadLunarSurface }) => {
+      controller.signal.throwIfAborted();
+      return loadLunarSurface(controller.signal, setStatus, invalidate);
+    }).then((surface) => {
+      if (controller.signal.aborted) surface.dispose();
+      else {
+        lunarSurface = surface;
+        invalidate();
+      }
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return;
+      console.error(error);
+      setStatus('error');
+    });
+  }
+  onLanguageChange(updateLunarSurfaceStatus);
   const settings = mountSettings(app, () => {
     if (settings.display.timeZone !== zone.id) {
       zone = createTimeZone(settings.display.timeZone);
@@ -295,13 +386,18 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
       whenInput.value = toInputValue(state.tMs, true, zone);
       timelineKey = '';
     }
+    syncEarthPortrait(settings.display.earthPortrait);
+    syncLunarSurface(settings.display.lunarSurface);
     invalidate();
   });
   const report = mountReport(app, captureReport);
   const dialogs = mountWorkbenchDialogs(app, {
     'app-settings': settings.prepareOpening,
     'app-report': report.prepareOpening,
-  }, () => workspace.refreshDialogs());
+  }, () => {
+    workspace.refreshDialogs();
+    invalidate();
+  });
   zone = createTimeZone(settings.display.timeZone);
   const dateText = (tMs: number) => formatDate(tMs, zone);
   const dateTimeText = (tMs: number, seconds = false) => formatDateTime(tMs, seconds, zone);
@@ -361,7 +457,7 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     input.name = 'site';
     input.value = site.id;
     input.checked = site.id === state.site.id;
-    input.addEventListener('change', () => setSite(site));
+    input.addEventListener('change', () => selectSite(site));
     const name = document.createElement('span');
     name.className = 'site-name';
     name.textContent = site.name;
@@ -380,7 +476,7 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
       pin.setAttribute('aria-label', t('Select {site}', { site: site.name }));
     };
     translate();
-    pin.addEventListener('click', () => setSite(site));
+    pin.addEventListener('click', () => selectSite(site));
     // Hovering or focusing a pin names it in the note beside the globe.
     const describe = () => {
       pickedNote = pinNote(site);
@@ -405,6 +501,9 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   renderSites();
 
   function setSite(site: SiteData): void {
+    if (site.id !== CUSTOM_SITE_ID) {
+      cancelCustomTerrain();
+    }
     switchStartedAt = performance.now();
     const built = !cache.has(site.id);
     state.site = site;
@@ -429,6 +528,19 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   }
 
   // ----- custom point (stage 5) -----
+  function cancelCustomTerrain(): void {
+    terrain.cancel();
+    terrainNote = '';
+  }
+
+  function selectSite(site: SiteData): void {
+    if (site.id === CUSTOM_SITE_ID && !customTerrain && !terrainNote && hasTerrainCoverage(site.latDeg)) {
+      setCustomPoint(site.latDeg, site.lonDeg, { select: true });
+      return;
+    }
+    setSite(site);
+  }
+
   /** Put a (new version of the) custom point in the registry and refresh everything that depends on it. */
   function installCustomSite(site: SiteData): void {
     registry.add(site);
@@ -446,15 +558,13 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
    * inside the south polar cap the real horizon is then computed in a Web Worker and swapped in.
    */
   function setCustomPoint(latDeg: number, lonDeg: number, options: { select: boolean }): void {
+    cancelCustomTerrain();
     customTerrain = undefined;
     const flat = makeCustomSite(latDeg, lonDeg);
     installCustomSite(flat);
     if (options.select) setSite(flat);
     else writeCustomPoint(storage, { latDeg, lonDeg: flat.lonDeg, selected: state.site.id === CUSTOM_SITE_ID });
-    if (!hasTerrainCoverage(latDeg)) {
-      terrainNote = '';
-      return;
-    }
+    if (!hasTerrainCoverage(latDeg)) return;
     terrainNote = t('Preparing the terrain model for this point.');
     let announcedStage = '';
     terrain
@@ -512,9 +622,6 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     if (next && !state.compare) state.aimB = state.aim;
     state.compare = next;
     if (next) {
-      // Opening a comparison freezes the landing: the table must not move with the animation.
-      state.playing = false;
-      state.followNow = false;
       const built = !cache.has(next.site.id);
       cache.get(next.site.id);
       if (built) perf.cacheBuildMs[next.site.id] = Math.round(performance.now() - compareStartedAt);
@@ -627,8 +734,10 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     setText(bandLines[0][1], `${landingA} · ${shown}${badge(state.site)}`);
     setText(bandLines[1][0], compare.site.name);
     setText(bandLines[1][1], `${landingB} · ${shown}${badge(compare.site)}`);
-    setText(text.cmpSiteA, `A · ${state.site.name} · ${landingA}${badge(state.site)}`);
-    setText(text.cmpSiteB, `B · ${compare.site.name} · ${landingB}${badge(compare.site)}`);
+    setText(text.cmpSiteA, state.site.name);
+    setText(text.cmpSiteB, compare.site.name);
+    setText(text.cmpLandingA, `${landingA}${badge(state.site)}`);
+    setText(text.cmpLandingB, `${landingB}${badge(compare.site)}`);
     setLandingButton.disabled = state.tMs === compare.landingMs;
   }
 
@@ -766,7 +875,9 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   function updateDom(sun: BodyState, earth: BodyState): void {
     const site = state.site;
     setText(text.siteTitle, site.name);
-    const siteKind = `${coordinateLabel(site)}. ${t(site.program ?? '')}`;
+    const experimentalNote = lunarSurface && site.horizon.source === 'geometric'
+      ? ` ${t('Experimental relief is visual only at this point; readings use the geometric horizon.')}` : '';
+    const siteKind = `${coordinateLabel(site)}. ${t(site.program ?? '')}${experimentalNote}`;
     setText(text.siteKind, siteKind);
     setText(text.siteProvenance, siteKind);
     setText(text.clock, dateTimeText(state.tMs, true));
@@ -822,14 +933,16 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     const drawn = state.verticalScale;
     setText(
       text.scale,
-      drawn < shown - 0.05
+      lunarSurface && shown !== 1
+        ? t('Terrain at true scale, discs at {scale}×', { scale: shown })
+        : drawn < shown - 0.05
         ? t('High Sun or Earth: heights at {height}× to keep it in view, discs at {scale}×', { height: decimal(drawn, 1), scale: shown })
         : shown !== 1 ? t('Terrain and discs at {scale}× scale', { scale: shown }) : t('Terrain and discs at true scale'),
     );
     setText(terrainStatus, terrainNote);
     terrainStatus.hidden = terrainNote === '';
-    setText(scaleToggle, state.exaggeration !== 1 ? t('Show true scale')
-      : t('Enlarge {scale}×', { scale: state.compare ? COMPARE_EXAGGERATION : EXAGGERATION }));
+    setText(scaleToggle, state.exaggeration !== 1 ? t(lunarSurface ? 'Show discs at true scale' : 'Show true scale')
+      : t(lunarSurface ? 'Enlarge discs {scale}×' : 'Enlarge {scale}×', { scale: state.compare ? COMPARE_EXAGGERATION : EXAGGERATION }));
     const fov = selectedSkyFov();
     const fovText = String(fov);
     for (const { trigger, input } of fovEditors) {
@@ -861,7 +974,7 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   // ----- globe -----
   function drawGlobePanel(): void {
     const view = globeViewAt(globeProgress, globeSize);
-    drawGlobe(globeCanvas, globeSize, view, subSolarPoint(state.tMs), globeProgress);
+    drawGlobe(globeCanvas, globeSize, view, subSolarPoint(state.tMs), globeProgress, lunarSurface?.globe);
     const center = globeSize / 2;
     const panelRadius = center - 6;
     for (const site of registry.all()) {
@@ -926,8 +1039,17 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
       showHorizonGuide: display.horizonGuide,
       showOffscreenDetails: display.offscreenBodyDetails,
       showInViewDetails: display.inViewBodyDetails,
+      showBodyLabels: display.bodyLabels,
+      permanentEarthOutline: display.earthOutline,
       guides: display,
       pointer: cursor,
+      earthPortrait: earthPortrait && ((diameter) => earthPortrait?.disc(band, site, sky, diameter)),
+      solarLightQuality: display.solarLightQuality,
+      terrainAppearance: lunarSurface?.appearance(site, band, display.lunarLighting
+        ? {
+          timeMs: sky.tMs, sun: subSolarPoint(sky.tMs), body: sky.sun,
+          lightQuality: display.solarLightQuality, shadowQuality: display.lunarShadowQuality,
+        } : undefined),
     });
     ctx.restore();
     if (!skyTechnical.hidden) {
@@ -1025,7 +1147,7 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     {
       const probe = skyFraming(split, now);
       const highest = Math.max(skyA.sun.elDeg, skyA.earth.elDeg, skyB ? skyB.sun.elDeg : -90, skyB ? skyB.earth.elDeg : -90);
-      const target = Math.max(1, fitVerticalScale(effectiveExaggeration(), highest + 1.5, probe.height * 0.8, probe.width / probe.hFovDeg));
+      const target = lunarSurface ? 1 : Math.max(1, fitVerticalScale(effectiveExaggeration(), highest + 1.5, probe.height * 0.8, probe.width / probe.hFovDeg));
       const previous = state.verticalScale;
       state.verticalScale = reducedMotion || Math.abs(target - previous) < 0.004
         ? target : previous + (target - previous) * (1 - Math.exp(-dt / 260));
@@ -1063,7 +1185,8 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
       }
     }
 
-    const skyCtx = fitCanvas(skyCanvas, skySize.width, skySize.height);
+    lunarSurface?.updateSites(state.site, compare?.site,
+      settings.display.lunarLighting && settings.display.solarLightQuality === 'realistic');
     skyTechnical.toggleAttribute('hidden', !settings.display.technicalReadout && !settings.display.angularGrid);
     skyTechnicalText.a.toggleAttribute('hidden', !!compare && !settings.display.technicalReadout);
     skyTechnicalText.b.toggleAttribute('hidden', !compare || !settings.display.technicalReadout);
@@ -1073,21 +1196,24 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
       skyStage.classList.toggle('is-side-by-side', split);
       measureSkyCaptions();
     }
-    let pointer: SkyPointer | undefined;
-    if (!skyCursor.hidden && skyPointer && !skyStage.inert) {
-      const { left, top } = skyCanvas.getBoundingClientRect();
-      pointer = { x: skyPointer.x - left, y: skyPointer.y - top };
+    if (!skyStage.inert) {
+      const skyCtx = fitCanvas(skyCanvas, skySize.width, skySize.height);
+      let pointer: SkyPointer | undefined;
+      if (!skyCursor.hidden && skyPointer) {
+        const { left, top } = skyCanvas.getBoundingClientRect();
+        pointer = { x: skyPointer.x - left, y: skyPointer.y - top };
+      }
+      let cursorSample = drawBand(skyCtx, { left: 0, top: 0 }, state.site, skyA, aimSkyViewport(framing, state.aim), 'a', pointer);
+      if (compare && skyB) {
+        const second = { left: split ? bandWidth : 0, top: split ? 0 : height };
+        const sampleB = drawBand(skyCtx, second, compare.site, skyB, aimSkyViewport(framing, state.aimB), 'b', pointer);
+        cursorSample ??= sampleB;
+        skyCtx.fillStyle = canvasInk(0.3);
+        if (split) skyCtx.fillRect(Math.round(bandWidth) - 0.5, 0, 1, height);
+        else skyCtx.fillRect(0, Math.round(height) - 0.5, bandWidth, 1);
+      }
+      if (!skyCursor.hidden) updateCursorDisplay(cursorSample);
     }
-    let cursorSample = drawBand(skyCtx, { left: 0, top: 0 }, state.site, skyA, aimSkyViewport(framing, state.aim), 'a', pointer);
-    if (compare && skyB) {
-      const second = { left: split ? bandWidth : 0, top: split ? 0 : height };
-      const sampleB = drawBand(skyCtx, second, compare.site, skyB, aimSkyViewport(framing, state.aimB), 'b', pointer);
-      cursorSample ??= sampleB;
-      skyCtx.fillStyle = canvasInk(0.3);
-      if (split) skyCtx.fillRect(Math.round(bandWidth) - 0.5, 0, 1, height);
-      else skyCtx.fillRect(0, Math.round(height) - 0.5, bandWidth, 1);
-    }
-    if (!skyCursor.hidden) updateCursorDisplay(cursorSample);
     if (workspace.isOpen('view') && compassSize > 0) {
       drawCompass(
         fitCanvas(compassCanvas, compassSize, compassSize), compassSize, state.site, skyA, state.aim.azDeg, framing.hFovDeg,
@@ -1165,10 +1291,29 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   const whyToggle = el<HTMLButtonElement>('why-toggle');
   const whyNotes = el<HTMLElement>('why-notes');
   const whyList = el<HTMLElement>('why-notes-list');
-  function renderWhyNotes(): void {
+  const whyDialog = el<HTMLDialogElement>('why-dialog');
+  const whyDialogContent = el('why-dialog-content');
+  const mobileExplorer = () => app.hasAttribute('data-mobile-workspace');
+  function placeWhyNotes(): void {
+    if (mobileExplorer()) {
+      whyDialogContent.append(whyList);
+      whyNotes.hidden = true;
+      whyToggle.removeAttribute('aria-pressed');
+      whyToggle.setAttribute('aria-haspopup', 'dialog');
+      whyToggle.setAttribute('aria-controls', 'why-dialog');
+      return;
+    }
+    if (whyDialog.open) whyDialog.close();
+    whyNotes.append(whyList);
     const on = readWhyNotes(storage);
+    whyToggle.removeAttribute('aria-haspopup');
+    whyToggle.setAttribute('aria-controls', 'why-notes');
     whyToggle.setAttribute('aria-pressed', String(on));
     whyNotes.hidden = !on;
+  }
+
+  function renderWhyNotes(): void {
+    placeWhyNotes();
     // Each note is a question that opens to its answer, so the notes never hide much of the sky.
     // Only the first one starts open; opened notes stay open across language changes.
     const opened = new Set([...whyList.querySelectorAll<HTMLDetailsElement>('details[open]')].map((d) => d.dataset.note));
@@ -1177,6 +1322,7 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
       const card = document.createElement('details');
       card.className = 'why-note';
       card.dataset.note = note.key;
+      card.name = 'explorer-notes';
       card.open = firstRender ? index === 0 : opened.has(note.key);
       const heading = document.createElement('summary');
       heading.textContent = t(note.title);
@@ -1187,6 +1333,10 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     }));
   }
   whyToggle.addEventListener('click', () => {
+    if (mobileExplorer()) {
+      whyDialog.showModal();
+      return;
+    }
     const on = !readWhyNotes(storage);
     writeWhyNotes(storage, on);
     renderWhyNotes();
@@ -1197,6 +1347,7 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   });
   onLanguageChange(renderWhyNotes);
   renderWhyNotes();
+  new MutationObserver(placeWhyNotes).observe(app, { attributes: true, attributeFilter: ['data-mobile-workspace'] });
 
   // ----- controls -----
   const resetDialog = el<HTMLDialogElement>('workspace-reset-dialog');
@@ -1419,10 +1570,9 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
     });
   }
 
-  /** The landing instant for a new comparison: the time shown, frozen (a live clock is stopped first). */
+  /** Capture the landing without changing the playback state or the clock mode. */
   function landingNow(): number {
-    if (state.followNow) state.tMs = liveClock(Date.now(), engine.coverage).tMs;
-    return state.tMs;
+    return state.playing && state.followNow ? liveClock(Date.now(), engine.coverage).tMs : state.tMs;
   }
   setLandingButton.addEventListener('click', () => {
     if (!state.compare) return;
@@ -1439,7 +1589,7 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
       return;
     }
     const rival = resolveSite(state.site.id === DEFAULT_RIVAL ? FEATURED_SITE : DEFAULT_RIVAL);
-    setCompare({ site: rival, delay: null, sameSite: false, landingMs: landingNow() });
+    setCompare({ site: rival, delay: null, sameSite: false, landingMs: state.compare?.landingMs ?? landingNow() });
     announce(t('Comparing {site} with {rival}', { site: state.site.name, rival: rival.name }));
   });
   closeComparison.addEventListener('click', () => {
@@ -1595,7 +1745,8 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   updateTimeZoneLabels();
   const savedCustomPoint = readCustomPoint(storage);
   if (savedCustomPoint) {
-    setCustomPoint(savedCustomPoint.latDeg, savedCustomPoint.lonDeg, { select: savedCustomPoint.selected });
+    // Restore the point to the picker and comparison options while starting at the first catalog site.
+    setCustomPoint(savedCustomPoint.latDeg, savedCustomPoint.lonDeg, { select: false });
   }
   onLanguageChange(() => {
     updateTimeZoneLabels();
@@ -1668,6 +1819,8 @@ function start({ catalog, makeEngine, subSolarPoint }: AppData): () => void {
   frame(performance.now());
   return () => {
     mountTour(app);
+    syncEarthPortrait(settings.display.earthPortrait);
+    syncLunarSurface(settings.display.lunarSurface);
     requestAnimationFrame(loop);
   };
 }

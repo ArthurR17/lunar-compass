@@ -35,32 +35,43 @@ describe('i18n startup language and persistence', () => {
     vi.unstubAllGlobals();
   });
 
-  it('always starts in English on the first visit even when the browser is in Portuguese', () => {
+  it('starts in Brazilian Portuguese when the browser advertises pt-BR', () => {
     const { store, documentElement } = stubBrowser({
-      navigatorLanguage: 'pt-BR',
-      navigatorLanguages: ['pt-BR', 'pt', 'en-US'],
+      navigatorLanguage: 'en-US',
+      navigatorLanguages: ['en-US', 'pt-BR'],
     });
 
     initializeLanguage();
 
-    expect(getDefaultLanguage()).toBe('en');
-    expect(getLanguage()).toBe('en');
-    expect(documentElement.lang).toBe('en');
-    expect(store.get('lunar-compass.language')).toBe('en');
-    expect(t('Settings')).toBe('Settings');
+    expect(getDefaultLanguage()).toBe('pt-BR');
+    expect(getLanguage()).toBe('pt-BR');
+    expect(documentElement.lang).toBe('pt-BR');
+    expect(store.get('lunar-compass.language')).toBe('pt-BR');
+    expect(t('Settings')).toBe('Configurações');
   });
 
-  it('respects a saved Portuguese preference from Settings and falls back to English for unknown values', () => {
+  it('respects saved languages ahead of the browser preference', () => {
     const ptBrowser = stubBrowser({ savedLanguage: 'pt-BR', navigatorLanguage: 'en-US' });
     initializeLanguage();
     expect(getLanguage()).toBe('pt-BR');
     expect(ptBrowser.documentElement.lang).toBe('pt-BR');
     expect(t('Settings')).toBe('Configurações');
 
-    const invalidBrowser = stubBrowser({ savedLanguage: 'fr-FR', navigatorLanguage: 'pt-BR', navigatorLanguages: ['pt-BR'] });
+    const english = stubBrowser({ savedLanguage: 'en', navigatorLanguage: 'pt-BR' });
     initializeLanguage();
     expect(getLanguage()).toBe('en');
-    expect(invalidBrowser.documentElement.lang).toBe('en');
+    expect(english.documentElement.lang).toBe('en');
+  });
+
+  it('ignores invalid stored values and defaults to English without a Brazilian locale', () => {
+    stubBrowser({ savedLanguage: 'fr-FR', navigatorLanguage: 'pt-BR' });
+    initializeLanguage();
+    expect(getLanguage()).toBe('pt-BR');
+
+    stubBrowser({ navigatorLanguage: 'pt-PT', navigatorLanguages: ['pt-PT', 'pt'] });
+    initializeLanguage();
+    expect(getDefaultLanguage()).toBe('en');
+    expect(getLanguage()).toBe('en');
   });
 
   it('saves and applies Portuguese when selected explicitly in Settings', () => {

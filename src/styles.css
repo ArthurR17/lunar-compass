@@ -545,9 +545,9 @@ select option {
   position: absolute;
   z-index: 1;
   left: calc(48px * var(--type-room));
-  bottom: 8px;
+  bottom: calc(28px * var(--type-room));
   width: min(340px, calc(100% - 64px * var(--type-room)));
-  max-height: min(60%, 360px);
+  max-height: min(45%, 300px);
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -580,6 +580,7 @@ select option {
   font-size: calc(0.75rem * var(--font-scale));
   font-weight: 600;
   color: var(--ui-accent);
+  overflow-wrap: anywhere;
 }
 
 .why-note p {
@@ -588,6 +589,20 @@ select option {
   line-height: 1.4;
   color: var(--text);
   text-wrap: pretty;
+}
+
+.why-dialog {
+  max-height: min(75dvh, 560px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.why-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .app[data-hide-tool-labels] .tool-label {
@@ -1450,6 +1465,11 @@ select option {
   cursor: pointer;
 }
 
+.settings-row :is(select, input[type='checkbox']):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 @container sky-window (max-width: 560px) {
   .settings-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -1935,10 +1955,14 @@ select option {
 
 .point-form {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-  gap: 4px 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
   align-items: end;
   margin-bottom: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
 }
 
 .point-title {
@@ -1953,7 +1977,19 @@ select option {
 }
 
 .point-form button {
-  white-space: nowrap;
+  grid-column: 1 / -1;
+  justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.point-form .field {
+  min-width: 0;
+}
+
+.point-form [aria-invalid='true'] {
+  border-color: var(--comparison-loss);
 }
 
 .point-error {
@@ -1967,7 +2003,8 @@ select option {
 }
 
 .terrain-status {
-  margin-bottom: 8px;
+  grid-column: 1 / -1;
+  margin: 0;
   padding: 6px 10px;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
@@ -1980,13 +2017,13 @@ select option {
   display: none;
 }
 
-@container dock (max-width: 280px) {
+@container dock (max-width: 230px) {
   .point-form {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .point-form button {
-    grid-column: 1 / -1;
+    justify-self: stretch;
   }
 }
 
@@ -2199,15 +2236,42 @@ select option {
 
 .compare-scenarios {
   display: grid;
-  gap: 3px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 6px 10px;
   margin-top: 7px;
   color: var(--muted);
   font-size: calc(0.6875rem * var(--font-scale));
 }
 
+.compare-scenario {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 2px 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.compare-site {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.compare-landing {
+  grid-column: 2;
+}
+
 .cmp-table {
   max-width: 720px;
   margin-block: 8px;
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+
+.cmp-table thead th:first-child {
+  width: 46%;
 }
 
 .cmp-table .is-better {
@@ -2510,11 +2574,6 @@ select option {
   margin-block-start: 0;
 }
 
-[data-mobile-workspace] .why-notes {
-  left: 8px;
-  width: calc(100% - 16px);
-}
-
 [data-mobile-workspace] .tool-rail button {
   flex: 1 0 auto;
   gap: 2px;
@@ -2800,10 +2859,37 @@ select option {
   font-weight: 650;
 }
 
-.report-context p + p,
+.report-scenarios dl,
 .report-hint {
   color: var(--muted);
   font-size: calc(0.75rem * var(--font-scale));
+}
+
+.report-scenarios {
+  display: grid;
+  gap: 8px;
+}
+
+.report-scenarios section + section {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+.report-scenarios :is(h4, dl, dd) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.report-scenarios h4 {
+  font-size: inherit;
+}
+
+.report-scenarios dt {
+  margin-top: 4px;
+}
+
+.report-scenarios dd {
+  color: var(--text);
 }
 
 .report-context button {
